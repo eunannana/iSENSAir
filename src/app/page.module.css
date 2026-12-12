@@ -1,0 +1,126 @@
+.sidebar:global(.workspace-sidebar) {
+  background: #163651;
+  border-color: #234a68;
+  color: #f1f7ff;
+}
+
+.sidebar :global(.workspace-nav > p) { color: #aac8df; }
+.sidebar :global(.workspace-submenu),
+.sidebar :global(.workspace-help),
+.sidebar :global(.workspace-nav[data-expanded]) { border-color: #3e607a; }
+
+.sidebar :global(.workspace-nav button),
+.sidebar :global(.workspace-help a) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #f1f7ff;
+}
+
+.sidebar :global(.workspace-nav button:hover),
+.sidebar :global(.workspace-help a:hover) { background: #254b68; }
+
+.sidebar [data-nav-icon] {
+  flex: 0 0 16px;
+  color: #80caff;
+}
+
+.sidebar [data-nav-icon="trends"],
+.sidebar [data-nav-icon="records"],
+.sidebar [data-nav-icon="ai"] { color: #81e1cc; }
+
+.sidebar [data-nav-icon="alerts"] { color: #ffce87; }
+.sidebar [data-nav-icon="reports"],
+.sidebar [data-nav-icon="settings"],
+.sidebar :global(.workspace-help) [data-nav-icon] { color: #aec7e5; }
+
+.sidebar :global(.workspace-nav button[aria-current="page"]) {
+  background: #d9f5ee;
+  color: #173e4d;
+  box-shadow: inset 3px 0 #36b99b;
+}
+
+.sidebar :global(button[aria-current="page"]) [data-nav-icon] { color: #24695c; }
+
+@media (min-width: 901px) {
+  .dashboardLayout:global(.workspace-layout) {
+    grid-template-columns: 184px minmax(170px, .42fr) minmax(0, 1.58fr);
+    grid-template-areas:
+      "heading heading metrics"
+      "sidebar map map";
+    grid-template-rows: auto minmax(0, 1fr);
+    row-gap: 12px;
+  }
+
+  .dashboardHeading { grid-area: heading; align-self: center; }
+  .networkWorkspace { display: contents; }
+
+  .networkWorkspace :global(.workspace-metrics) {
+    grid-area: metrics;
+    align-self: center;
+    margin-bottom: 0;
+  }
+
+  .dashboardLayout :global(.workspace-sidebar) { grid-area: sidebar; }
+  .networkWorkspace :global(.network-layout) { grid-area: map; }
+}
+
+@media (min-width: 901px) and (min-height: 640px) {
+  .dashboardLayout:global(.workspace-layout) {
+    height: min(calc(100dvh - 16px), 780px);
+    padding-bottom: 0;
+  }
+
+  .dashboardLayout :global(.workspace-sidebar) {
+    position: static;
+    align-self: stretch;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .dashboardLayout :global(.workspace-nav > p) { margin-top: 10px; }
+  .dashboardLayout :global(.workspace-nav button),
+  .dashboardLayout :global(.workspace-help a) {
+    min-height: 33px;
+    padding-block: 7px;
+  }
+
+  .networkWorkspace :global(.network-layout) {
+    align-self: stretch;
+    min-height: 0;
+    align-items: stretch;
+  }
+
+  .networkWorkspace :global(.network-map) {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .networkWorkspace :global(.network-map-frame) {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .networkWorkspace :global(.network-map-canvas) { height: 100%; }
+  .networkWorkspace :global(.network-map .network-panel-heading),
+  .networkWorkspace :global(.network-legend) { flex: none; }
+  .networkWorkspace :global(.network-legend) { padding-block: 8px; }
+
+  .networkWorkspace :global(.network-stations) {
+    align-self: stretch;
+    max-height: 100%;
+    overflow-y: auto;
+  }
+
+  .networkWorkspace :global(.network-stations .network-panel-heading) {
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding-inline: 10px;
+  }
+
+  .networkWorkspace :global(.network-station) {
+    padding-block: 7px;
+    line-height: 1.25;
+  }
+}

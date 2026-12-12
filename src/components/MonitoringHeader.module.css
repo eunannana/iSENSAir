@@ -1,0 +1,29 @@
+.overview {
+  padding-top: 2px;
+}
+
+.titleRow, .brand { display: flex; align-items: center; }
+.titleRow { flex-wrap: wrap; gap: 4px 12px; }
+.brand {
+  gap: 2px;
+  white-space: nowrap;
+  color: var(--river-accent);
+  font-size: .8rem;
+  font-weight: 650;
+}
+
+.overview h1 {
+  color: var(--river-ink);
+  font-family: var(--font-geist-sans), sans-serif;
+  font-size: clamp(1.35rem, 2.1vw, 1.65rem);
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -.035em;
+}
+
+.overview p {
+  margin-top: 4px;
+  color: var(--river-text);
+  font-size: .82rem;
+  line-height: 1.45;
+}

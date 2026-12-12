@@ -1,26 +1,25 @@
+import styles from "./Footer.module.css";
+
 export default function Footer() {
-    return (
-        <footer className="bg-gray-50 border-t border-gray-200 mt-16">
-            <div className="container mx-auto px-4 md:px-6 py-8 text-center text-sm text-gray-600">
-                <p className="mb-2">
-                    © {new Date().getFullYear()} UMPSA • EAESB • PPRN. All rights reserved.
-                </p>
-                <p className="mb-2">
-                    Contact:{" "}
-                    <a
-                        href="mailto:kamarul@umpsa.edu.my"
-                        className="text-blue-600 hover:underline"
-                    >
-                        kamarul@umpsa.edu.my
-                    </a>
-                </p>
-                <p className="text-xs text-gray-500 max-w-2xl mx-auto">
-                    Disclaimer: The data and visualizations provided by iSENS-Air are for
-                    research and monitoring purposes only. Accuracy and reliability of
-                    predictions may vary. Users are responsible for interpreting and using
-                    the information appropriately.
-                </p>
-            </div>
-        </footer>
-    );
+  return (
+    <footer className={styles.footer}>
+      <div className={styles.inner}>
+        <p className={styles.credits}>
+          <span><strong>PAIP · BKSA · NAHRIM</strong></span>{" "}
+          <span className={styles.separator} aria-hidden="true">|</span>{" "}
+          <span>AI partner <strong>EAESB</strong></span>{" "}
+          <span className={styles.separator} aria-hidden="true">|</span>{" "}
+          <span>iSENS Solutions Sdn. Bhd.</span>
+        </p>
+        <p className={styles.contact}>
+          <strong>Contact</strong>{" "}
+          <a href="mailto:kamarul@umpsa.edu.my">kamarul@umpsa.edu.my</a>
+        </p>
+        <p className={styles.disclaimer}>
+          <strong>Disclaimer</strong>{" "}
+          For research and monitoring only. Prediction accuracy may vary. Use and interpret the data responsibly.
+        </p>
+      </div>
+    </footer>
+  );
 }

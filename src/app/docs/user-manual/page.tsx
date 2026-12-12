@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useState } from "react";
 
 const UserManualFlipbook = dynamic(
@@ -24,6 +25,7 @@ export default function UserManualPage() {
     <main className="min-h-screen bg-white">
       <section className="border-b border-gray-200 bg-gradient-to-b from-blue-50 to-white">
         <div className="container mx-auto px-4 py-14 md:px-6 md:py-16">
+          <Link href="/" className="monitoring-back">← Back to dashboard</Link>
           <div className="mx-auto max-w-4xl text-center">
             <span className="mb-4 inline-flex rounded-full border border-blue-200 bg-white px-4 py-1 text-sm font-medium text-blue-600 shadow-sm">
               Documentation

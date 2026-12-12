@@ -1,144 +1,25 @@
 "use client";
 
-import { MapContainer, TileLayer, Marker, Tooltip, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { useEffect, useState } from "react";
-import { fetchSupportedLocations, fetchLatestData } from "@/lib/apiClient";
-import { getAIInsightSummary } from "@/lib/aiInsights";
+import { useEffect, useRef, useState } from "react";
+import { monitoringStations, type MonitoringStation } from "@/lib/monitoringStations";
+import { sampleTime, stationStatusLabels, type StationSummary } from "@/lib/useStationNetwork";
+import StationBrief from "./StationBrief";
+import styles from "./MapSelector.module.css";
 
 type Props = {
-  onSelect: (area: string) => void;
+  onSelect: (station: MonitoringStation) => void;
+  onOpenDetails: (station: MonitoringStation) => void;
+  summaries: Record<string, StationSummary>;
+  connection: "checking" | "connected" | "unavailable";
+  onRefresh: () => void;
 };
 
-type LocationItem = {
-  name: string;
-  label: string;
-  lat: number;
-  lng: number;
-};
+const stationBounds = monitoringStations.map(({ lat, lng }): L.LatLngTuple => [lat, lng]);
 
-type MapSummaryItem = {
-  overallClass: string;
-  riskLevel: string;
-  riskScore: number;
-  isActive: boolean;
-  statusLabel: string;
-  lastUpdatedLabel: string;
-};
-
-function fitMapToLocations(map: L.Map, locations: LocationItem[]) {
-  if (locations.length === 0) return;
-
-  if (locations.length === 1) {
-    map.setView([locations[0].lat, locations[0].lng], 12);
-    return;
-  }
-
-  const bounds = locations.map((loc) => [loc.lat, loc.lng] as [number, number]);
-  map.fitBounds(bounds, { padding: [40, 40], maxZoom: 12 });
-}
-
-function AutoFitBounds({ locations }: { locations: LocationItem[] }) {
-  const map = useMap();
-
-  useEffect(() => {
-    fitMapToLocations(map, locations);
-  }, [map, locations]);
-
-  return null;
-}
-
-function ResetZoomControl({ locations }: { locations: LocationItem[] }) {
-  const map = useMap();
-
-  useEffect(() => {
-    const zoomContainer = map.zoomControl?.getContainer();
-    if (!zoomContainer) return;
-
-    const resetButton = L.DomUtil.create(
-      "a",
-      "leaflet-control-zoom-reset",
-      zoomContainer,
-    ) as HTMLAnchorElement;
-
-    resetButton.href = "#";
-    resetButton.role = "button";
-    resetButton.ariaLabel = "Reset map view";
-    resetButton.title = "Reset map view to fit all locations";
-    resetButton.innerHTML = "&#8635;";
-    resetButton.style.fontSize = "18px";
-    resetButton.style.fontWeight = "700";
-    resetButton.style.lineHeight = "26px";
-    resetButton.style.textIndent = "0";
-    resetButton.style.borderTop = "1px solid #ccc";
-
-    const onResetClick = (event: Event) => {
-      L.DomEvent.stop(event);
-      fitMapToLocations(map, locations);
-    };
-
-    L.DomEvent.on(resetButton, "click", onResetClick);
-
-    return () => {
-      L.DomEvent.off(resetButton, "click", onResetClick);
-      resetButton.remove();
-    };
-  }, [map, locations]);
-
-  return null;
-}
-
-const allLocations: LocationItem[] = [
-  {
-    name: "semantan",
-    label: "Semantan River - Bentong",
-    lat: 3.509885,
-    lng: 102.231571,
-  },
-  {
-    name: "kechau",
-    label: "Kechau River - Kuala Lipis",
-    lat: 4.358707,
-    lng: 102.105201,
-  },
-  {
-    name: "bilut",
-    label: "Bilut River - Bentong",
-    lat: 3.721587,
-    lng: 101.865963,
-  },
-  {
-    name: "telum",
-    label: "Telum River - Cameron Highlands",
-    lat: 4.4605,
-    lng: 101.3685,
-  },
-];
-
-function isSameCalendarDay(timestamp: string, reference: Date = new Date()) {
-  if (!timestamp) return false;
-
-  const parsed = new Date(timestamp);
-  if (Number.isNaN(parsed.getTime())) return false;
-
-  const formatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Kuala_Lumpur",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
-
-  return formatter.format(parsed) === formatter.format(reference);
-}
-
-function formatLastUpdated(timestamp?: string) {
-  if (!timestamp) return "No recent data";
-
-  const parsed = new Date(timestamp);
-  if (Number.isNaN(parsed.getTime())) return "No recent data";
-
-  return parsed.toLocaleString();
+function fitMapToStations(map: L.Map) {
+  map.fitBounds(stationBounds, { padding: [52, 46], maxZoom: 12, animate: false });
 }
 
 function getMarkerColor(riskLevel?: string, isActive = true): string {
@@ -158,7 +39,7 @@ function getMarkerColor(riskLevel?: string, isActive = true): string {
   }
 }
 
-function createPinIcon(color: string, isActive = true, isLoading = false) {
+function createPinIcon(station: MonitoringStation, color: string, isActive = true, isLoading = false) {
   const shadowOpacity = isActive ? 0.4 : 0.18;
   const pinOpacity = isActive ? 1 : 0.55;
   const badge = isActive
@@ -179,12 +60,7 @@ function createPinIcon(color: string, isActive = true, isLoading = false) {
     : "";
 
   const svg = `
-    <svg width="30" height="42" viewBox="0 0 30 42" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <defs>
-        <filter id="pin-shadow" x="-50%" y="-50%" width="200%" height="200%">
-          <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#000000" flood-opacity="${shadowOpacity}" />
-        </filter>
-      </defs>
+    <svg width="30" height="42" viewBox="0 0 30 42" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 2px 2px rgb(0 0 0 / ${shadowOpacity}))">
       <ellipse cx="15" cy="38" rx="9" ry="3.5" fill="#000000" opacity="${isActive ? 0.26 : 0.14}" />
       <path d="M15 41C15 41 28 27.5 28 16C28 7.71573 22.2843 2 15 2C7.71573 2 2 7.71573 2 16C2 27.5 15 41 15 41Z" fill="${color}" opacity="${pinOpacity}" stroke="white" stroke-width="2"/>
       <circle cx="15" cy="16" r="5" fill="white" opacity="${isActive ? 1 : 0.9}"/>
@@ -193,190 +69,239 @@ function createPinIcon(color: string, isActive = true, isLoading = false) {
     </svg>
   `;
 
+  const content = document.createElement("span");
+  content.setAttribute("aria-hidden", "true");
+  content.innerHTML = svg;
+
+  const label = document.createElement("span");
+  label.className = styles.stationLabel;
+  label.dataset.station = station.name;
+  label.textContent = station.label;
+  content.append(label);
+
   return L.divIcon({
     className: "custom-pin-icon",
-    html: svg,
+    html: content,
     iconSize: [30, 42],
     iconAnchor: [15, 42],
     popupAnchor: [0, -42],
   });
 }
 
-export default function MapSelector({ onSelect }: Props) {
-  const [locations, setLocations] = useState<LocationItem[]>([]);
-  const [mapSummary, setMapSummary] = useState<Record<string, MapSummaryItem>>(
-    {}
-  );
-  const [loadingByLocation, setLoadingByLocation] = useState<Record<string, boolean>>({});
+type StationMapProps = Pick<Props, "onSelect" | "summaries"> & {
+  selectedStation: MonitoringStation | null;
+  onResetSelection: () => void;
+};
+
+function StationMap({ onSelect, summaries, selectedStation, onResetSelection }: StationMapProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const markersRef = useRef(new Map<string, L.Marker>());
+  const selectRef = useRef(onSelect);
 
   useEffect(() => {
-    fetchSupportedLocations()
-      .then((supported) => {
-        const lower = supported.map((s) => s.toLowerCase());
-        setLocations(allLocations.filter((loc) => lower.includes(loc.name)));
-      })
-      .catch((err) => {
-        console.error("Failed to fetch supported locations", err);
-        setLocations(allLocations);
+    selectRef.current = onSelect;
+  }, [onSelect]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    // Leaflet owns the canvas and layers for the same React effect lifetime.
+    const map = L.map(container, {
+      minZoom: 2,
+      maxZoom: 18,
+      maxBounds: [[-90, -180], [90, 180]],
+      maxBoundsViscosity: 1,
+    });
+    mapRef.current = map;
+    fitMapToStations(map);
+
+    const sizeObserver = new ResizeObserver(() => {
+      map.invalidateSize({ debounceMoveend: true });
+    });
+    sizeObserver.observe(container);
+
+    const updateLabelVisibility = () => {
+      container.classList.toggle(styles.hideLabels, map.getZoom() < 7);
+    };
+
+    map.on("zoomend", updateLabelVisibility);
+    updateLabelVisibility();
+
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap contributors",
+      noWrap: true,
+    }).addTo(map);
+
+    const markers = new Map<string, L.Marker>();
+    for (const station of monitoringStations) {
+      const marker = L.marker([station.lat, station.lng], {
+        icon: createPinIcon(station, getMarkerColor(), true, true),
+        riseOnHover: true,
       });
+      marker.bindTooltip("", {
+        direction: "auto",
+        offset: [17, -24],
+        className: styles.stationTooltip,
+        opacity: 1,
+      });
+      marker.on("click", () => selectRef.current(station));
+      marker.addTo(map);
+      marker.getElement()?.setAttribute("aria-label", station.label);
+      markers.set(station.name, marker);
+    }
+    markersRef.current = markers;
+
+    return () => {
+      sizeObserver.disconnect();
+      mapRef.current = null;
+      markers.clear();
+      map.off("zoomend", updateLabelVisibility);
+      map.remove();
+    };
   }, []);
 
   useEffect(() => {
-    async function loadSummaries() {
-      const summary: Record<string, MapSummaryItem> = {};
+    const map = mapRef.current;
+    if (!map) return;
 
-      setLoadingByLocation(
-        Object.fromEntries(locations.map((loc) => [loc.name, true])),
-      );
+    for (const [name, marker] of markersRef.current) {
+      const selected = name === selectedStation?.name;
+      marker.closeTooltip();
+      marker.setZIndexOffset(selected ? 1000 : 0);
+      marker.getElement()?.setAttribute("aria-pressed", String(selected));
+    }
 
-      for (const loc of locations) {
-        try {
-          const latest = await fetchLatestData(loc.name);
-          const latestTimestamp = latest?.Timestamp;
-          const hasTodayData = Boolean(latestTimestamp && isSameCalendarDay(latestTimestamp));
+    if (selectedStation) {
+      map.setView([selectedStation.lat, selectedStation.lng], 12, { animate: false });
+    } else {
+      fitMapToStations(map);
+    }
+  }, [selectedStation]);
 
-          const ai = latest ? getAIInsightSummary(latest, [latest]) : null;
+  useEffect(() => {
+    for (const station of monitoringStations) {
+      const marker = markersRef.current.get(station.name);
+      if (!marker) continue;
 
-          summary[loc.name] = {
-            overallClass: ai?.overallClass ?? "-",
-            riskLevel: ai?.riskLevel ?? "Unknown",
-            riskScore: ai?.riskScore ?? 0,
-            isActive: hasTodayData,
-            statusLabel: hasTodayData ? "Active" : "Inactive",
-            lastUpdatedLabel: formatLastUpdated(latestTimestamp),
-          };
+      const summary = summaries[station.name];
+      const active = !summary || summary.status === "reporting";
+      marker.setIcon(createPinIcon(station, getMarkerColor(summary?.riskLevel, active), active, !summary));
 
-          setLoadingByLocation((prev) => ({ ...prev, [loc.name]: false }));
-        } catch (err) {
-          console.error(`Map summary error for ${loc.name}:`, err);
-          summary[loc.name] = {
-            overallClass: "-",
-            riskLevel: "Unknown",
-            riskScore: 0,
-            isActive: false,
-            statusLabel: "Inactive",
-            lastUpdatedLabel: "No recent data",
-          };
+      const tooltip = document.createElement("div");
+      const title = document.createElement("strong");
+      title.textContent = station.label;
+      tooltip.append(title);
 
-          setLoadingByLocation((prev) => ({ ...prev, [loc.name]: false }));
-        }
+      const tag = document.createElement("div");
+      tag.className = styles.tooltipTag;
+      tag.textContent = station.tag;
+      tooltip.append(tag);
+
+      const status = document.createElement("div");
+      status.className = styles.tooltipStatus;
+      status.textContent = summary ? stationStatusLabels[summary.status] : "Checking latest data";
+      tooltip.append(status);
+
+      if (summary?.status === "reporting" && summary.riskLevel) {
+        const assessment = document.createElement("div");
+        assessment.textContent = `Class ${summary.overallClass} · ${summary.riskLevel} risk`;
+        tooltip.append(assessment);
       }
-
-      setMapSummary(summary);
+      if (summary?.timestamp) {
+        const sample = document.createElement("div");
+        sample.className = styles.tooltipTag;
+        sample.textContent = `Last sample: ${sampleTime.format(new Date(summary.timestamp))} MYT`;
+        tooltip.append(sample);
+      }
+      marker.setTooltipContent(tooltip);
     }
-
-    if (locations.length > 0) {
-      loadSummaries();
-    }
-  }, [locations]);
+  }, [summaries]);
 
   return (
-    <section className="w-full">
-      <div className="mx-auto w-full max-w-[1500px] px-4 md:px-6">
-        <div className="mb-6 text-center">
-          <h2 className="text-2xl font-bold tracking-tight text-gray-800 md:text-3xl">
-            Select Monitoring Area
-          </h2>
-          <p className="mt-2 text-sm text-gray-500 md:text-base">
-            Click on a river location to open the monitoring dashboard and view
-            AI-based analysis.
-          </p>
-        </div>
+    <div className="network-map-frame relative isolate">
+      <div id="station-map-canvas" ref={containerRef} className={`network-map-canvas ${styles.mapCanvas}`} role="group" aria-label="Monitoring station map" />
+      <button
+        className="network-map-reset"
+        type="button"
+        aria-controls="station-map-canvas"
+        onClick={() => {
+          if (selectedStation) onResetSelection();
+          else if (mapRef.current) fitMapToStations(mapRef.current);
+        }}
+      >
+        Reset map view
+      </button>
+    </div>
+  );
+}
 
-        <div className="overflow-hidden rounded-3xl border border-gray-200 bg-white shadow-xl">
-          {/* Header */}
-          <div className="border-b bg-gradient-to-r from-blue-50 to-indigo-50 px-6 py-5 md:px-8">
-            <h3 className="text-lg font-semibold text-gray-800 md:text-xl">
-              🗺 Monitoring Map
-            </h3>
-            {/* <p className="mt-1 text-sm text-gray-500">
-              Select one of the available river monitoring locations below.
-            </p> */}
-          </div>
+export default function MapSelector({ onSelect, onOpenDetails, summaries, connection, onRefresh }: Props) {
+  const [selectedStation, setSelectedStation] = useState<MonitoringStation | null>(null);
+  const pickerRef = useRef<HTMLSelectElement>(null);
+  const mapPanelRef = useRef<HTMLElement>(null);
+  const briefHeaderRef = useRef<HTMLHeadingElement>(null);
+  const focusBriefRef = useRef(false);
+  const statuses = Object.values(summaries);
+  const reporting = statuses.filter((summary) => summary.status === "reporting").length;
+  const noData = statuses.filter((summary) => summary.status === "no-data").length;
+  const unavailable = statuses.filter((summary) => summary.status === "unavailable" || summary.status === "unlinked").length;
+  const complete = statuses.length === monitoringStations.length;
 
-          {/* Map */}
-          <div className="relative">
-            <MapContainer
-              center={[4.2105, 101.9758]}
-              zoom={6}
-              minZoom={2}
-              maxZoom={18}
-              worldCopyJump={false}
-              maxBounds={[
-                [-90, -180],
-                [90, 180],
-              ]}
-              maxBoundsViscosity={1.0}
-              style={{ height: "520px", width: "100%" }}
+  useEffect(() => {
+    if (selectedStation && focusBriefRef.current) {
+      briefHeaderRef.current?.focus({ preventScroll: true });
+      focusBriefRef.current = false;
+    }
+  }, [selectedStation]);
+
+  function showStation(station: MonitoringStation) {
+    setSelectedStation(station);
+    onSelect(station);
+    if (window.matchMedia("(max-width: 640px)").matches) {
+      mapPanelRef.current?.scrollIntoView({ block: "start" });
+    }
+  }
+
+  return (
+    <>
+      <dl className={`workspace-metrics ${styles.metrics}`} aria-label="Station network summary">
+        <div className={styles.totalMetric}><dt>Total stations</dt><dd>{monitoringStations.length}</dd></div>
+        <div className={styles.reportingMetric}><dt>Reporting today</dt><dd>{complete ? reporting : "—"}</dd></div>
+        <div className={styles.noDataMetric}><dt>No data today</dt><dd>{complete ? noData : "—"}</dd></div>
+        <div className={styles.unavailableMetric}><dt>Feed unavailable or unlinked</dt><dd>{complete ? unavailable : "—"}</dd></div>
+      </dl>
+
+      <div className="network-layout">
+        <section ref={mapPanelRef} id="map-section" className="monitoring-surface network-map" aria-labelledby="monitoring-map-title">
+          <div className={`network-panel-heading ${styles.mapHeading}`}>
+            <h2 id="monitoring-map-title">Station map</h2>
+            <select
+              ref={pickerRef}
+              className={styles.stationPicker}
+              aria-label="Choose a monitoring station"
+              aria-controls="station-map-canvas network-stations-panel"
+              value={selectedStation?.name ?? ""}
+              onChange={(event) => {
+                const station = monitoringStations.find((item) => item.name === event.target.value);
+                if (station) showStation(station);
+                else setSelectedStation(null);
+              }}
             >
-              <TileLayer
-                attribution="&copy; OpenStreetMap contributors"
-                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                noWrap={true}
-              />
-
-              <AutoFitBounds locations={locations} />
-              <ResetZoomControl locations={locations} />
-
-            {locations.map((loc) => {
-              const summary = mapSummary[loc.name];
-              const isLoading = loadingByLocation[loc.name] ?? false;
-              const riskLevel = summary?.riskLevel ?? "Unknown";
-              const overallClass = summary?.overallClass ?? "-";
-              const isActive = summary?.isActive ?? true;
-              const statusLabel = summary?.statusLabel ?? "Active";
-
-              return (
-                <Marker
-                  key={loc.name}
-                  position={[loc.lat, loc.lng]}
-                  interactive={!isLoading}
-                  icon={createPinIcon(getMarkerColor(riskLevel, isActive), isActive, isLoading)}
-                  eventHandlers={{
-                    click: () => {
-                      if (isLoading) return;
-                      onSelect(loc.name);
-                    },
-                  }}
-                >
-                  <Tooltip
-                    direction="right"
-                    offset={[16, -8]}
-                    opacity={1}
-                    sticky
-                  >
-                    <div className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm leading-snug shadow">
-                      <div className="flex items-center gap-2">
-                        <div className="font-medium text-gray-800">{loc.label}</div>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.18em] ${
-                            isLoading
-                              ? "bg-blue-50 text-blue-700"
-                              : isActive
-                              ? "bg-emerald-50 text-emerald-700"
-                              : "bg-red-50 text-red-700"
-                          }`}
-                        >
-                          {isLoading ? "Loading" : statusLabel}
-                        </span>
-                      </div>
-                      <div className="text-xs text-gray-500">
-                        {isLoading
-                          ? "Fetching latest station data..."
-                          : isActive
-                          ? `Class ${overallClass} · ${riskLevel}`
-                          : `No data today · last update ${summary?.lastUpdatedLabel ?? "No recent data"}`}
-                      </div>
-                    </div>
-                  </Tooltip>
-                </Marker>
-              );
-            })}
-            </MapContainer>
+              <option value="">All stations</option>
+              {monitoringStations.map((station) => (
+                <option key={station.name} value={station.name}>{station.label}</option>
+              ))}
+            </select>
           </div>
-
-          {/* Legend */}
-          <div className="flex flex-wrap gap-4 border-t bg-gray-50 px-6 py-4 text-sm text-gray-600">
+          <StationMap
+            onSelect={showStation}
+            summaries={summaries}
+            selectedStation={selectedStation}
+            onResetSelection={() => setSelectedStation(null)}
+          />
+          <div className="network-legend">
             <span className="inline-flex items-center gap-2">
               <span className="inline-block h-3 w-3 rounded-full bg-emerald-500" />
               Low Risk
@@ -395,15 +320,89 @@ export default function MapSelector({ onSelect }: Props) {
             </span>
             <span className="inline-flex items-center gap-2">
               <span className="inline-block h-3 w-3 rounded-full bg-gray-400" />
-              Inactive / No data today
+              No data today / Unavailable
             </span>
             <span className="inline-flex items-center gap-2">
               <span className="inline-block h-3 w-3 rounded-full bg-blue-500" />
               Loading latest data
             </span>
           </div>
-        </div>
+        </section>
+
+        <section id="network-stations-panel" className="monitoring-surface network-stations" aria-labelledby="network-stations-title">
+          <div className="network-panel-heading">
+            <h2 ref={briefHeaderRef} id="network-stations-title" tabIndex={-1}>
+              {selectedStation ? "Station brief" : "Monitoring stations"}
+            </h2>
+            {selectedStation ? (
+              <button
+                className={styles.backToStations}
+                type="button"
+                aria-label="Back to all stations"
+                onClick={() => {
+                  setSelectedStation(null);
+                  pickerRef.current?.focus({ preventScroll: true });
+                }}
+              >
+                <span aria-hidden="true">←</span> All stations
+              </button>
+            ) : (
+              <button
+                className="workspace-secondary network-refresh"
+                type="button"
+                onClick={onRefresh}
+                disabled={connection === "checking"}
+                aria-label={connection === "checking" ? "Checking station status" : "Refresh station status"}
+              >
+                <span aria-hidden="true">↻</span>{" "}
+                {connection === "checking" ? "Checking…" : "Refresh"}
+              </button>
+            )}
+          </div>
+          {selectedStation ? (
+            <StationBrief
+              station={selectedStation}
+              summary={summaries[selectedStation.name]}
+              onOpenDetails={() => onOpenDetails(selectedStation)}
+            />
+          ) : (
+            <>
+              {connection === "unavailable" && (
+                <p className="network-message" role="status">The telemetry API is temporarily unavailable.</p>
+              )}
+              <ul>
+                {monitoringStations.map((location) => {
+                  const summary = summaries[location.name];
+                  const status = summary ? stationStatusLabels[summary.status] : "Checking latest data";
+                  const active = !summary || summary.status === "reporting";
+
+                  return (
+                    <li key={location.name}>
+                      <button
+                        className="network-station"
+                        onClick={() => {
+                          focusBriefRef.current = true;
+                          showStation(location);
+                        }}
+                      >
+                        <span>
+                          <strong>{location.label}</strong>
+                          <span className="network-district">{location.tag}</span>
+                          <span className="network-status">
+                            <span className="network-dot" style={{ backgroundColor: getMarkerColor(summary?.riskLevel, active) }} />
+                            {status}
+                          </span>
+                        </span>
+                        <span className="network-arrow" aria-hidden="true">›</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+        </section>
       </div>
-    </section>
+    </>
   );
 }

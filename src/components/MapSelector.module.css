@@ -1,0 +1,212 @@
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-bottom: 16px;
+  border: 1px solid var(--river-line);
+  border-radius: 9px;
+  background: #fff;
+  overflow: hidden;
+}
+
+.totalMetric { background: #dbeeff; color: #225980; }
+.reportingMetric { background: #d9f3e9; color: #276d5b; }
+.noDataMetric { background: #e8ebfa; color: #4c5d75; }
+.unavailableMetric { background: #ffebcd; color: #855221; }
+
+.metrics div {
+  display: grid;
+  grid-template-columns: minmax(2ch, max-content) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 56px;
+  padding: 8px clamp(9px, 1.2vw, 15px);
+}
+
+.metrics div + div { border-left: 1px solid var(--river-line); }
+
+.metrics dt {
+  grid-area: 1 / 2;
+  color: var(--river-text);
+  font-size: .78rem;
+  font-weight: 550;
+  line-height: 1.3;
+}
+
+.metrics dd {
+  grid-area: 1 / 1;
+  font-size: 1.5rem;
+  font-weight: 650;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 640px) {
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metrics div:nth-child(3) { border-left: 0; }
+  .metrics div:nth-child(n + 3) { border-top: 1px solid var(--river-line); }
+}
+
+.mapHeading:global(.network-panel-heading) {
+  padding-block: 7px;
+  background: #eaf4fc;
+}
+
+.stationPicker {
+  max-width: 100%;
+  margin-left: auto;
+  min-height: 36px;
+  padding-inline: 8px;
+  border: 1px solid var(--river-line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--river-ink);
+  font-size: .8rem;
+  font-weight: 600;
+}
+
+.stationPicker:focus-visible {
+  outline: 2px solid var(--river-accent);
+  outline-offset: 2px;
+}
+
+.backToStations {
+  min-height: 32px;
+  padding-inline: 4px;
+  color: var(--river-accent);
+  font-size: .76rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.backToStations:hover { text-decoration: underline; }
+.backToStations span { color: inherit; }
+
+.brief {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--river-line);
+  font-size: .8rem;
+  line-height: 1.4;
+}
+
+.brief h3 {
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.briefTag, .briefSample p {
+  color: var(--river-text);
+  font-size: .75rem;
+  overflow-wrap: break-word;
+}
+
+.briefSample strong { font-weight: 650; }
+
+.briefReadings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.briefReadings div {
+  padding: 6px 8px;
+  border: 1px solid var(--river-line);
+  border-radius: 5px;
+}
+
+.briefReadings dt, .briefReadings dd span {
+  color: var(--river-text);
+  font-size: .72rem;
+}
+
+.briefReadings dd {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.briefReadings dd span { font-weight: 400; }
+
+.briefInsight {
+  padding: 8px 10px;
+  border: 1px solid var(--river-line);
+  border-radius: 5px;
+  background: var(--river-canvas);
+  color: var(--river-text);
+}
+
+.briefInsight h4 {
+  margin-bottom: 3px;
+  color: var(--river-ink);
+  font-weight: 700;
+}
+
+.briefDetails {
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+  gap: 5px;
+  min-height: 34px;
+  padding-inline: 4px;
+  color: var(--river-accent);
+  font-size: .8rem;
+  font-weight: 650;
+}
+
+.briefDetails:hover { text-decoration: underline; }
+
+.stationLabel {
+  position: absolute;
+  top: 42px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #142c40;
+  font-family: var(--font-geist-sans), sans-serif;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 2.5px #fff;
+}
+
+.stationLabel[data-station="bilut"] {
+  left: 12px;
+  transform: translateX(-100%);
+}
+
+.stationLabel[data-station="kechau"] {
+  left: 17px;
+  transform: none;
+}
+
+.hideLabels .stationLabel { display: none; }
+
+.mapCanvas { container-type: inline-size; }
+.mapCanvas [aria-pressed="true"] .stationLabel { text-decoration: underline; }
+
+.stationTooltip:global(.leaflet-tooltip) {
+  width: max-content;
+  max-width: min(210px, 41vw);
+  max-width: min(210px, calc(50cqi - 24px));
+  padding: 7px 10px;
+  border: 1px solid #d8e2ea;
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgb(24 48 69 / 13%);
+  color: #142c40;
+  font-family: var(--font-geist-sans), sans-serif;
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+.stationTooltip strong {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.tooltipTag { color: #536278; }
+.tooltipStatus { margin-top: 4px; font-weight: 650; }

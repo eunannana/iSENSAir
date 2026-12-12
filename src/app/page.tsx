@@ -1,164 +1,275 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import HeroHeader from "@/components/HeroHeader";
-import WeconTable from "@/components/WeconTable";
-import LoadingScreen from "@/components/LoadingScreen";
-import { fetchSupportedLocations, setRetryCallback } from "@/lib/apiClient";
+import Link from "next/link";
+import MonitoringHeader from "@/components/MonitoringHeader";
+import NavigationIcon from "@/components/NavigationIcon";
+import WeconTable, { type StationView } from "@/components/WeconTable";
+import { monitoringStations, type MonitoringStation } from "@/lib/monitoringStations";
+import useStationNetwork, { sampleTime, stationStatusLabels } from "@/lib/useStationNetwork";
+import styles from "./page.module.css";
 
 const MapSelector = dynamic(() => import("@/components/MapSelector"), {
   ssr: false,
+  loading: () => <p className="monitoring-surface p-6" role="status">Loading monitoring map…</p>,
 });
 
-export default function Page() {
-  const [selectedArea, setSelectedArea] = useState<string | null>(null);
-  const [initialLoading, setInitialLoading] = useState(true);
-  const [loadingStage, setLoadingStage] = useState<
-    "connecting" | "booting" | "loading"
-  >("connecting");
-  const [retryAttempt, setRetryAttempt] = useState(0);
-  const [showBackToTop, setShowBackToTop] = useState(false);
-
-  const mapSectionRef = useRef<HTMLElement | null>(null);
-
-  useEffect(() => {
-    const handleRetry = (
-      attempt: number,
-      _totalRetries: number,
-      isBootingError: boolean
-    ) => {
-      setRetryAttempt(attempt);
-      if (isBootingError) {
-        setLoadingStage("booting");
-      }
-    };
-
-    setRetryCallback(handleRetry);
-
-    async function checkAPI() {
-      setInitialLoading(true);
-      setLoadingStage("connecting");
-
-      try {
-        const locations = await fetchSupportedLocations();
-
-        if (locations && locations.length > 0) {
-          setLoadingStage("loading");
-          await new Promise((r) => setTimeout(r, 500));
-        }
-      } catch (error) {
-        console.error("Failed to check API availability:", error);
-      } finally {
-        setInitialLoading(false);
-        setRetryCallback(null);
-      }
-    }
-
-    checkAPI();
-  }, []);
-
-  useEffect(() => {
-    const handleScroll = () => {
-      setShowBackToTop(window.scrollY > 300);
-    };
-
-    window.addEventListener("scroll", handleScroll);
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
-
-  const scrollToTop = () => {
-    window.scrollTo({
-      top: 0,
-      behavior: "smooth",
-    });
-  };
-
-  const scrollToMapSection = () => {
-    const navHeight = 56; // navbar h-14 = 56px
-    const element = mapSectionRef.current;
-    
-    if (element) {
-      const elementPosition = element.getBoundingClientRect().top + window.scrollY;
-      window.scrollTo({
-        top: elementPosition - navHeight,
-        behavior: "smooth",
-      });
-    }
-  };
-  const handleSelectArea = (area: string) => {
-  setSelectedArea(area);
-
-  window.scrollTo({
-    top: 0,
-    behavior: "smooth",
-  });
+const titles = {
+  dashboard: "Dashboard",
+  readings: "Latest readings",
+  trends: "Historical trends",
+  records: "Data table",
+  ai: "AI Analysis",
+  alerts: "Alerts",
+  reports: "Reports",
+  settings: "Settings",
 };
 
+type PageView = keyof typeof titles;
+
+const stationViews = ["readings", "trends", "records", "ai", "reports"] as const;
+const defaultStationKey = "eastwater-preferred-station";
+
+export default function Page() {
+  const [view, setView] = useState<PageView>("dashboard");
+  const [station, setStation] = useState<MonitoringStation>(monitoringStations[1]);
+  const [menuExpanded, setMenuExpanded] = useState(false);
+  const [preferredStation, setPreferredStation] = useState<string>(monitoringStations[1].name);
+  const [alertStation, setAlertStation] = useState("all");
+  const [alertType, setAlertType] = useState("all");
+  const [showBackToTop, setShowBackToTop] = useState(false);
+  const network = useStationNetwork();
+
+  useEffect(() => {
+    const stored = localStorage.getItem(defaultStationKey);
+    const preferred = monitoringStations.find((entry) => entry.name === stored);
+    if (preferred) {
+      setPreferredStation(preferred.name);
+      setStation(preferred);
+    }
+
+    const update = () => setShowBackToTop(window.scrollY > 300);
+    window.addEventListener("scroll", update, { passive: true });
+    return () => window.removeEventListener("scroll", update);
+  }, []);
+
+  function navigate(next: PageView) {
+    setView(next);
+    setMenuExpanded(false);
+    window.scrollTo(0, 0);
+  }
+
+  function selectStation(next: MonitoringStation) {
+    setStation(next);
+    navigate("readings");
+  }
+
+  function menuItem(target: PageView) {
+    return (
+      <button
+        type="button"
+        onClick={() => navigate(target)}
+        aria-current={target === view ? "page" : undefined}
+      >
+        <NavigationIcon name={target} />
+        {titles[target]}
+      </button>
+    );
+  }
+
+  const showDashboard = view === "dashboard";
+  const stationView = stationViews.includes(view as StationView);
+  const noFeed = station.dataKey && network.supported && !network.supported.includes(station.dataKey);
+  const alertRows = monitoringStations.flatMap((entry) => {
+    const sample = network.summaries[entry.name];
+    if (!sample || (alertStation !== "all" && alertStation !== entry.name)) return [];
+    const event = sample.status !== "reporting"
+      ? { type: "Telemetry", message: stationStatusLabels[sample.status] }
+      : sample.riskLevel === "High" || sample.riskLevel === "Critical"
+        ? { type: "Water quality", message: `${sample.riskLevel} risk in latest assessment` }
+        : null;
+    if (!event || (alertType !== "all" && alertType !== event.type)) return [];
+    return [{ entry, sample, ...event }];
+  });
+
   return (
-    <main className="min-h-screen bg-gray-50">
-      <LoadingScreen
-        isVisible={initialLoading}
-        stage={loadingStage}
-        message={
-          loadingStage === "booting"
-            ? `Waking up API (Attempt ${retryAttempt})`
-            : undefined
-        }
-      />
+    <div className="monitoring-page">
+      <div className={`monitoring-frame workspace-layout${showDashboard ? ` ${styles.dashboardLayout}` : ""}`}>
+        {showDashboard && <MonitoringHeader className={styles.dashboardHeading} />}
+        <aside className={`workspace-sidebar ${styles.sidebar}`}>
+          <button
+            className="workspace-menu-toggle"
+            type="button"
+            aria-controls="workspace-menu"
+            aria-expanded={menuExpanded}
+            onClick={() => setMenuExpanded(!menuExpanded)}
+          >
+            Dashboard menu <span aria-hidden="true">{menuExpanded ? "▴" : "▾"}</span>
+          </button>
+          <nav
+            id="workspace-menu"
+            className="workspace-nav"
+            data-expanded={menuExpanded}
+            aria-label="Dashboard navigation"
+          >
+            <p>Monitoring</p>
+            {menuItem("dashboard")}
+            {menuItem("readings")}
 
-      {!initialLoading && (
-        <>
-          {!selectedArea ? (
-            <>
-              {/* Section 1: Hero */}
-              <HeroHeader onScrollToMap={scrollToMapSection} />
+            <p>Data Analytics</p>
+            <div className="workspace-submenu">
+              {menuItem("trends")}
+              {menuItem("records")}
+            </div>
+            {menuItem("ai")}
 
-              {/* Section 2: Map */}
-              <section
-                ref={mapSectionRef}
-                id="map-section"
-                className="bg-gray-50 py-14 md:py-20"
-              >
-                <MapSelector onSelect={handleSelectArea} />
-              </section>
-            </>
-          ) : (
-            <section className="py-8">
-              <div className="mx-auto w-full max-w-[1500px] space-y-6 px-4 lg:px-6">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <button
-                    onClick={() => setSelectedArea(null)}
-                    className="text-sm font-medium text-blue-600 transition hover:text-blue-800"
-                  >
-                    ← Back to Map
+            <p>Operations</p>
+            {menuItem("alerts")}
+            {menuItem("reports")}
+            {menuItem("settings")}
+
+            <div className="workspace-help">
+              <Link href="/about"><NavigationIcon name="about" /> About</Link>
+              <Link href="/docs/user-manual"><NavigationIcon name="manual" /> User Manual</Link>
+            </div>
+          </nav>
+        </aside>
+
+        <div className={showDashboard ? `workspace-content ${styles.networkWorkspace}` : "workspace-content"}>
+          {showDashboard && (
+            <MapSelector
+              onSelect={setStation}
+              onOpenDetails={selectStation}
+              summaries={network.summaries}
+              connection={network.connection}
+              onRefresh={network.refresh}
+            />
+          )}
+
+          {stationView && (
+            <section className="station-dashboard">
+              <header className="station-heading workspace-station-heading">
+                <div>
+                  <button className="monitoring-back" onClick={() => navigate("dashboard")}>
+                    <span aria-hidden="true">←</span> Back to dashboard
                   </button>
-
-                  <div className="text-sm text-gray-600">
-                    Monitoring Area:{" "}
-                    <span className="font-semibold capitalize text-gray-800">
-                      {selectedArea}
-                    </span>
-                  </div>
+                  <h1>{titles[view]}</h1>
+                  <p>{station.label} · {station.tag} · Gateway {station.id}</p>
                 </div>
+                <label className="workspace-field">
+                  <span>Monitoring station</span>
+                  <select
+                    value={station.name}
+                    onChange={(event) => {
+                      const next = monitoringStations.find((entry) => entry.name === event.target.value);
+                      if (next) setStation(next);
+                    }}
+                  >
+                    {monitoringStations.map((entry) => (
+                      <option key={entry.name} value={entry.name}>{entry.label}</option>
+                    ))}
+                  </select>
+                </label>
+              </header>
+              {!station.dataKey || noFeed ? (
+                <div className="station-panel workspace-empty">
+                  <h2>Telemetry feed not linked</h2>
+                  <p>Readings, historical data and reports for {station.label} require a linked data feed.</p>
+                </div>
+              ) : (
+                <WeconTable key={station.name} initialArea={station.dataKey} view={view as StationView} />
+              )}
+            </section>
+          )}
 
-                <WeconTable initialArea={selectedArea} />
+          {view === "alerts" && (
+            <section>
+              <header className="workspace-heading">
+                <h1>Alerts</h1>
+                <p>Current telemetry and water-quality notices across the station network.</p>
+              </header>
+              <div className="station-panel workspace-panel">
+                <div className="workspace-toolbar">
+                  <label className="workspace-field">
+                    <span>Station</span>
+                    <select value={alertStation} onChange={(event) => setAlertStation(event.target.value)}>
+                      <option value="all">All stations</option>
+                      {monitoringStations.map((entry) => <option key={entry.name} value={entry.name}>{entry.label}</option>)}
+                    </select>
+                  </label>
+                  <label className="workspace-field">
+                    <span>Type</span>
+                    <select value={alertType} onChange={(event) => setAlertType(event.target.value)}>
+                      <option value="all">All types</option>
+                      <option value="Telemetry">Telemetry</option>
+                      <option value="Water quality">Water quality</option>
+                    </select>
+                  </label>
+                  <button className="workspace-secondary" onClick={network.refresh} disabled={network.connection === "checking"}>Refresh notices</button>
+                </div>
+                <div className="workspace-notices" aria-live="polite">
+                  {Object.keys(network.summaries).length < monitoringStations.length && (
+                    <p>Checking station readings…</p>
+                  )}
+                  {alertRows.length ? (
+                    <ul>
+                      {alertRows.map(({ entry, sample, type, message }) => (
+                        <li key={entry.name}>
+                          <div>
+                            <strong>{message}</strong>
+                            <p>{entry.label} · {type}{sample.timestamp ? ` · Sample ${sampleTime.format(new Date(sample.timestamp))} MYT` : ""}</p>
+                          </div>
+                          <button className="workspace-secondary" onClick={() => selectStation(entry)}>View station</button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : Object.keys(network.summaries).length === monitoringStations.length && <p>No current notices match these filters.</p>}
+                </div>
               </div>
             </section>
           )}
-        </>
-      )}
 
-      {/* Back to Top Button */}
+          {view === "settings" && (
+            <section>
+              <header className="workspace-heading">
+                <h1>Settings</h1>
+                <p>Choose your default station and check the telemetry connection.</p>
+              </header>
+              <div className="station-panel workspace-panel space-y-4">
+                <h2>Display preferences</h2>
+                <label className="workspace-field">
+                  <span>Default monitoring station</span>
+                  <select
+                    value={preferredStation}
+                    onChange={(event) => {
+                      const next = monitoringStations.find((entry) => entry.name === event.target.value);
+                      if (!next) return;
+                      setPreferredStation(next.name);
+                      setStation(next);
+                      localStorage.setItem(defaultStationKey, next.name);
+                    }}
+                  >
+                    {monitoringStations.map((entry) => <option key={entry.name} value={entry.name}>{entry.label}</option>)}
+                  </select>
+                </label>
+                <p className="text-sm">Saved in this browser. Sample times are shown in Malaysia time (MYT).</p>
+              </div>
+              <div className="station-panel workspace-panel mt-4 space-y-4">
+                <h2>Telemetry service</h2>
+                <p role="status">
+                  {network.connection === "connected" ? "Station directory API reachable" :
+                    network.connection === "checking" ? "Checking connection…" : "Station directory API unavailable"}
+                </p>
+                <button className="workspace-secondary" onClick={network.refresh} disabled={network.connection === "checking"}>Check connection</button>
+              </div>
+            </section>
+          )}
+        </div>
+      </div>
       {showBackToTop && (
-        <button
-          onClick={scrollToTop}
-          className="fixed bottom-6 right-6 z-[1200] cursor-pointer rounded-full bg-blue-600 p-3 text-white shadow-lg transition hover:bg-blue-700 active:scale-95"
-          title="Back to top"
-        >
-          ⬆️
-        </button>
+        <button className="monitoring-to-top" aria-label="Back to top" onClick={() => window.scrollTo(0, 0)}>↑</button>
       )}
-    </main>
+    </div>
   );
 }

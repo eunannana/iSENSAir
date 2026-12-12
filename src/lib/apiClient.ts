@@ -49,8 +49,8 @@ let cachedLocations: string[] | null = null;
  * Ambil daftar lokasi yang didukung dari backend
  * Endpoint root: GET / -> { status: "ok", locations: ["semantan", "kechau"] }
  */
-export async function fetchSupportedLocations(): Promise<string[]> {
-  if (cachedLocations) return cachedLocations;
+export async function fetchSupportedLocations(refresh = false): Promise<string[]> {
+  if (cachedLocations && !refresh) return cachedLocations;
   const url = `${API_BASE}/`;
   const res = await fetchWithRetry(url);
   if (!res.ok) {

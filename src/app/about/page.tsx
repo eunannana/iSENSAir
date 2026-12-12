@@ -1,9 +1,12 @@
 "use client";
 
+import Link from "next/link";
+
 export default function InfoPage() {
     return (
         <main className="bg-white">
             <div className="container mx-auto px-4 md:px-6 py-16">
+                <Link href="/" className="monitoring-back">← Back to dashboard</Link>
                 <h1 className="text-3xl md:text-4xl font-extrabold text-gray-800 mb-6">
                     About the Project
                 </h1>

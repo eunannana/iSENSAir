@@ -13,8 +13,11 @@ import {
   setRetryCallback,
 } from "@/lib/apiClient";
 
+export type StationView = "readings" | "trends" | "records" | "ai" | "reports";
+
 type Props = {
   initialArea: string;
+  view?: StationView;
 };
 
 type OverallNWQSClass = "I" | "II" | "III" | "IV" | "V" | "N/A";
@@ -245,7 +248,7 @@ const CLASS_DISPLAY: Record<
   },
 };
 
-export default function WeconTable({ initialArea }: Props) {
+export default function WeconTable({ initialArea, view }: Props) {
   const area = initialArea;
 
   const [data, setData] = useState<RowData[]>([]);
@@ -559,46 +562,6 @@ export default function WeconTable({ initialArea }: Props) {
     }
 
     return "bg-red-100 text-red-700 border-red-200";
-  }
-
-  function getHeroStyles(riskLevel: string) {
-    switch (riskLevel) {
-      case "Low":
-        return {
-          shell:
-            "border-emerald-200 bg-gradient-to-br from-emerald-50 via-white to-teal-50",
-          accent: "bg-emerald-500",
-          ring: "ring-emerald-100",
-        };
-      case "Moderate":
-        return {
-          shell:
-            "border-yellow-200 bg-gradient-to-br from-yellow-50 via-white to-amber-50",
-          accent: "bg-yellow-500",
-          ring: "ring-yellow-100",
-        };
-      case "High":
-        return {
-          shell:
-            "border-orange-200 bg-gradient-to-br from-orange-50 via-white to-amber-50",
-          accent: "bg-orange-500",
-          ring: "ring-orange-100",
-        };
-      case "Critical":
-        return {
-          shell:
-            "border-red-200 bg-gradient-to-br from-red-50 via-white to-rose-50",
-          accent: "bg-red-500",
-          ring: "ring-red-100",
-        };
-      default:
-        return {
-          shell:
-            "border-gray-200 bg-gradient-to-br from-gray-50 via-white to-slate-50",
-          accent: "bg-gray-500",
-          ring: "ring-gray-100",
-        };
-    }
   }
 
   function getTodayInMalaysia() {
@@ -2262,7 +2225,8 @@ export default function WeconTable({ initialArea }: Props) {
     );
   }
 
-  const heroStyles = getHeroStyles(activeRiskLevel);
+  const showCharts = view === "trends" || showVisualization;
+  const showRecords = view === "records" || showHistoricalTable;
   const isNoDataForSelectedRange =
     errorMsg === "Data not found for the selected date range";
 
@@ -2281,18 +2245,18 @@ export default function WeconTable({ initialArea }: Props) {
       {loadingInitial ? null : (
         <div className="mt-6 space-y-8">
           {errorMsg && !isNoDataForSelectedRange && (
-            <div className="mx-auto w-full max-w-[1500px] px-4 lg:px-6">
+            <div className="w-full">
               <div className="mb-4 rounded-xl bg-red-100 p-3 text-red-800">
                 {errorMsg}
               </div>
             </div>
           )}
 
-          <section className="mx-auto w-full max-w-[1500px] px-4 lg:px-6">
+          <section className="w-full" hidden={Boolean(view && view !== "readings")}>
             <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
                 {dailyData && (
                   <div className="xl:col-span-4">
-                    <div className="h-full rounded-2xl border bg-white p-5 shadow-sm">
+                    <div className="station-panel h-full p-4 sm:p-5">
                       {/* HEADER */}
                       <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
                         <div>
@@ -2336,7 +2300,7 @@ export default function WeconTable({ initialArea }: Props) {
                         </div>
 
                         <div className="mt-4 border-t pt-4">
-                          <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-indigo-500">
+                          <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-teal-700">
                             Daily AI Insight
                           </p>
 
@@ -2364,7 +2328,7 @@ export default function WeconTable({ initialArea }: Props) {
                 )}
 
                 <div className={dailyData ? "xl:col-span-8" : "xl:col-span-12"}>
-                    <div className="h-full rounded-2xl border bg-white p-5 shadow-sm">
+                    <div className="station-panel h-full p-4 sm:p-5">
                       {/* HEADER */}
                       <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
                         <div>
@@ -2481,30 +2445,30 @@ export default function WeconTable({ initialArea }: Props) {
               </div>
             </section>
 
-          {latestRow && (
-            <div className="mx-auto w-full max-w-[1500px] px-4 lg:px-6">
+          {(!view || view === "ai") && latestRow && (
+            <div className="w-full">
               <div
-                className={`rounded-2xl border p-6 shadow-sm ${heroStyles.shell}`}
+                className="station-panel p-5 sm:p-6"
               >
                 {/* Header */}
                 <div className="text-center">
-                  <div className="mb-4 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-indigo-100 to-purple-100 px-4 py-1.5 text-sm font-semibold text-indigo-700">
-                    <span className="h-2 w-2 rounded-full bg-indigo-500" />
+                  <div className="mb-4 inline-flex items-center gap-2 rounded-full bg-teal-50 px-4 py-1.5 text-sm font-semibold text-teal-800">
+                    <span className="h-2 w-2 rounded-full bg-teal-600" />
                     AI Decision Support (7-Day Analysis)
                   </div>
 
                   <div className="flex flex-wrap items-center justify-center gap-3">
                     {loadingAIDecision ? (
                       <>
-                        <span className="rounded-full border border-indigo-200 bg-indigo-50 px-4 py-1.5 text-sm font-semibold text-indigo-700">
+                        <span className="rounded-full border border-indigo-200 bg-indigo-50 px-4 py-1.5 text-sm font-semibold text-teal-800">
                           Generating class...
                         </span>
 
-                        <span className="rounded-full border border-indigo-200 bg-indigo-50 px-4 py-1.5 text-sm font-semibold text-indigo-700">
+                        <span className="rounded-full border border-indigo-200 bg-indigo-50 px-4 py-1.5 text-sm font-semibold text-teal-800">
                           Generating risk...
                         </span>
 
-                        <span className="rounded-full border border-indigo-200 bg-indigo-50 px-4 py-1.5 text-sm font-semibold text-indigo-700">
+                        <span className="rounded-full border border-indigo-200 bg-indigo-50 px-4 py-1.5 text-sm font-semibold text-teal-800">
                           Generating confidence...
                         </span>
                       </>
@@ -2564,8 +2528,8 @@ export default function WeconTable({ initialArea }: Props) {
                   </div>
                 ) : (
                   <>
-                    <div className="mt-8 rounded-2xl border border-indigo-100 bg-gradient-to-br from-white to-indigo-50 p-6">
-                      <p className="text-xs font-semibold uppercase tracking-[0.25em] text-indigo-500">
+                    <div className="mt-8 rounded-2xl border border-indigo-100 bg-slate-50 p-6">
+                      <p className="text-xs font-semibold uppercase tracking-[0.25em] text-teal-700">
                         AI 7-Day Interpretation
                       </p>
 
@@ -2626,7 +2590,7 @@ export default function WeconTable({ initialArea }: Props) {
                   <button
                     onClick={handleGetMoreAIInsight}
                     disabled={aiWindowRows.length === 0 || loadingAIHistory}
-                    className="w-full max-w-xl rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 px-6 py-3 text-sm font-semibold text-white shadow-md transition hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-50"
+                    className="w-full max-w-xl rounded-xl bg-teal-800 px-6 py-3 text-sm font-semibold text-white shadow-md transition hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     Get More AI Insight
                   </button>
@@ -2634,17 +2598,20 @@ export default function WeconTable({ initialArea }: Props) {
               </div>
             </div>
           )}
-          <div className="mx-auto w-full max-w-[1500px] px-4 lg:px-6">
-            <div className="rounded-2xl border bg-white p-6 shadow-sm">
+          {view === "ai" && !latestRow && (
+            <p className="station-panel p-5">AI analysis will be available once this station has sensor readings.</p>
+          )}
+          <div className="w-full" hidden={view === "readings" || view === "ai"}>
+            <div className="station-panel p-4 sm:p-6">
               <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <h2 className="flex items-center gap-2 font-semibold text-gray-800">
-                    <span>📊</span>
-                    <span>Historical Data Analysis</span>
+                    {view === "reports" ? "Station monitoring report" : "Historical Data Analysis"}
                   </h2>
                   <p className="mt-1 text-sm text-gray-500">
-                    Unified historical context with separate visualization and
-                    tabular review panels
+                    {view === "reports"
+                      ? "Choose a date range, load the data, then export the station summary as a PDF."
+                      : "Choose a date range to review historical station readings."}
                   </p>
                 </div>
 
@@ -2702,7 +2669,7 @@ export default function WeconTable({ initialArea }: Props) {
               </div>
 
               {isNoDataForSelectedRange && (
-                <div className="mb-4 rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50 to-white p-5">
+                <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 p-5">
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div>
                       <p className="text-xs font-semibold uppercase tracking-[0.2em] text-amber-600">
@@ -2734,7 +2701,7 @@ export default function WeconTable({ initialArea }: Props) {
               )}
 
               <div className="space-y-6">
-                <div className="rounded-2xl border bg-gray-50 p-5">
+                <div hidden={view === "records" || view === "reports"} className="rounded-2xl border bg-gray-50 p-5">
                   <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
                     <div>
                       <h3 className="font-semibold text-gray-800">
@@ -2746,6 +2713,7 @@ export default function WeconTable({ initialArea }: Props) {
                       </p>
                     </div>
 
+                    {!view && (
                     <button
                       onClick={() => setShowVisualization((prev) => !prev)}
                       className="h-[38px] rounded-lg border bg-white px-4 py-2 text-sm text-gray-700 transition hover:bg-gray-100"
@@ -2754,6 +2722,7 @@ export default function WeconTable({ initialArea }: Props) {
                         ? "Hide Visualization"
                         : "Show Visualization"}
                     </button>
+                    )}
                   </div>
 
                   <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -2807,7 +2776,7 @@ export default function WeconTable({ initialArea }: Props) {
                     </div>
                   )}
 
-                  {showVisualization && (
+                  {showCharts && view !== "records" && view !== "reports" && (
                     <div className="rounded-2xl border bg-white p-6">
                       <Visualizations
                         rows={sortedData}
@@ -2819,7 +2788,7 @@ export default function WeconTable({ initialArea }: Props) {
                   )}
                 </div>
 
-                <div className="rounded-2xl border bg-gray-50 p-5">
+                <div hidden={view === "trends" || view === "reports"} className="rounded-2xl border bg-gray-50 p-5">
                   <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
                     <div>
                       <h3 className="font-semibold text-gray-800">Table</h3>
@@ -2852,16 +2821,18 @@ export default function WeconTable({ initialArea }: Props) {
                         </select>
                       </div>
 
+                      {!view && (
                       <button
                         onClick={() => setShowHistoricalTable((prev) => !prev)}
                         className="rounded-lg border bg-white px-4 py-2 text-sm text-gray-700 transition hover:bg-gray-100"
                       >
                         {showHistoricalTable ? "Hide Table" : "Show Table"}
                       </button>
+                      )}
                     </div>
                   </div>
 
-                  {showHistoricalTable && paginatedData.length > 0 && (
+                  {showRecords && paginatedData.length > 0 && (
                     <>
                       <div className="mb-6 text-center">
                         <p className="mt-1 text-sm text-gray-500">
@@ -2939,7 +2910,7 @@ export default function WeconTable({ initialArea }: Props) {
                     </>
                   )}
 
-                  {showHistoricalTable &&
+                  {showRecords &&
                     paginatedData.length === 0 &&
                     !loadingHistorical && (
                       <div className="rounded-xl border border-dashed bg-white p-8 text-center text-sm text-gray-500">
@@ -3784,9 +3755,9 @@ function HeroMetricCard({
   hint?: string;
 }) {
   return (
-    <div className="flex min-h-[210px] flex-col justify-between rounded-2xl border border-gray-100 bg-white p-5 shadow-sm transition hover:shadow-md">
+    <div className="flex min-h-[160px] flex-col justify-between rounded-2xl border border-gray-100 bg-white p-5 shadow-sm transition hover:shadow-md">
       <div>
-        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-indigo-500">
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-teal-700">
           {title}
         </p>
         <p className="text-sm font-semibold leading-7 text-gray-900">{value}</p>
@@ -3817,15 +3788,15 @@ function DataCard({
   const outOfRange = !isInactive && isValueOutOfPhysicalRange(sensorKey, value);
 
   return (
-    <div className="group relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:shadow-md">
+    <div className="group relative overflow-hidden rounded-xl border border-slate-200 bg-white p-4">
       {/* top accent */}
       <div
         className={`absolute inset-x-0 top-0 h-1 opacity-80 ${
           isInactive
-            ? "bg-gradient-to-r from-slate-400 via-slate-500 to-slate-600"
+            ? "bg-slate-400"
             : outOfRange
-              ? "bg-gradient-to-r from-amber-500 via-orange-500 to-red-500"
-              : "bg-gradient-to-r from-blue-500 via-indigo-500 to-purple-500"
+              ? "bg-amber-500"
+              : "bg-teal-600"
         }`}
       />
 
@@ -3839,7 +3810,7 @@ function DataCard({
         </span>
       </div>
 
-      <div className="mt-8 flex items-end gap-2">
+      <div className="mt-4 flex items-end gap-2">
         <p className="text-4xl font-bold tracking-tight text-slate-900">
           <span
             className={
@@ -3921,7 +3892,7 @@ function DetailedInsightModal({
 
       <div className="absolute inset-0 flex items-center justify-center p-4">
         <div className="max-h-[calc(100dvh-2rem)] w-full max-w-6xl overflow-hidden rounded-3xl border bg-white shadow-2xl">
-          <div className="flex items-start justify-between gap-4 border-b bg-gradient-to-r from-indigo-50 to-white px-6 py-5">
+          <div className="flex items-start justify-between gap-4 border-b bg-slate-50 px-6 py-5">
             <div>
               <h3 className="text-2xl font-semibold text-gray-900">
                 More AI Insight
