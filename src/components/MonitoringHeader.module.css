@@ -1,15 +1,13 @@
-.overview {
-  padding-top: 2px;
-}
+.overview { padding-top: 2px; }
 
-.titleRow, .brand { display: flex; align-items: center; }
-.titleRow { flex-wrap: wrap; gap: 4px 12px; }
 .brand {
-  gap: 2px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   white-space: nowrap;
   color: var(--river-accent);
-  font-size: .8rem;
-  font-weight: 650;
+  font-size: 1.2rem;
+  font-weight: 700;
 }
 
 .overview h1 {
@@ -27,3 +25,4 @@
   font-size: .82rem;
   line-height: 1.45;
 }
+

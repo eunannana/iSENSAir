@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import MonitoringHeader from "@/components/MonitoringHeader";
+import MonitoringHeader, { MonitoringBrand } from "@/components/MonitoringHeader";
 import NavigationIcon from "@/components/NavigationIcon";
 import WeconTable, { type StationView } from "@/components/WeconTable";
 import { monitoringStations, type MonitoringStation } from "@/lib/monitoringStations";
@@ -38,6 +38,7 @@ export default function Page() {
   const [preferredStation, setPreferredStation] = useState<string>(monitoringStations[1].name);
   const [alertStation, setAlertStation] = useState("all");
   const [alertType, setAlertType] = useState("all");
+  const [noticeIndex, setNoticeIndex] = useState(0);
   const [showBackToTop, setShowBackToTop] = useState(false);
   const network = useStationNetwork();
 
@@ -81,20 +82,64 @@ export default function Page() {
   const showDashboard = view === "dashboard";
   const stationView = stationViews.includes(view as StationView);
   const noFeed = station.dataKey && network.supported && !network.supported.includes(station.dataKey);
-  const alertRows = monitoringStations.flatMap((entry) => {
+  const notices = monitoringStations.flatMap((entry) => {
     const sample = network.summaries[entry.name];
-    if (!sample || (alertStation !== "all" && alertStation !== entry.name)) return [];
+    if (!sample) return [];
     const event = sample.status !== "reporting"
       ? { type: "Telemetry", message: stationStatusLabels[sample.status] }
       : sample.riskLevel === "High" || sample.riskLevel === "Critical"
         ? { type: "Water quality", message: `${sample.riskLevel} risk in latest assessment` }
         : null;
-    if (!event || (alertType !== "all" && alertType !== event.type)) return [];
+    if (!event) return [];
     return [{ entry, sample, ...event }];
   });
+  const alertRows = notices.filter(({ entry, type }) =>
+    (alertStation === "all" || alertStation === entry.name) &&
+    (alertType === "all" || alertType === type),
+  );
+  const priorityNotice = notices.find(({ sample, type }) => type === "Water quality" && sample.riskLevel === "Critical")
+    ?? notices.find(({ type }) => type === "Water quality")
+    ?? notices.find(({ sample }) => sample.status !== "unlinked")
+    ?? notices[0];
+  const orderedNotices = priorityNotice
+    ? [priorityNotice, ...notices.filter((notice) => notice !== priorityNotice)]
+    : [];
+  const featuredNotice = orderedNotices.length ? orderedNotices[noticeIndex % orderedNotices.length] : undefined;
+
+  useEffect(() => {
+    if (notices.length < 2) return;
+    const timer = window.setInterval(() => {
+      setNoticeIndex((index) => (index + 1) % notices.length);
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [notices.length]);
 
   return (
     <div className="monitoring-page">
+      <header className={styles.topBar}>
+        <div className={`monitoring-frame ${styles.topBarInner}`}>
+          <button type="button" onClick={() => navigate("dashboard")} aria-label="iSENS-Air dashboard">
+            <MonitoringBrand />
+          </button>
+          <button
+            type="button"
+            className={styles.topNotice}
+            data-notice={Boolean(featuredNotice)}
+            onClick={() => {
+              setAlertStation("all");
+              setAlertType("all");
+              navigate("alerts");
+            }}
+          >
+            <NavigationIcon name="alerts" />
+            <span className={styles.noticeText}>
+              {featuredNotice ? `${featuredNotice.entry.label} · ${featuredNotice.message}` :
+                Object.keys(network.summaries).length < monitoringStations.length ? "Checking station status…" : "No current alerts"}
+            </span>
+            {notices.length > 0 && <span className={styles.noticeCount} aria-label={`${notices.length} alerts`}>{notices.length}</span>}
+          </button>
+        </div>
+      </header>
       <div className={`monitoring-frame workspace-layout${showDashboard ? ` ${styles.dashboardLayout}` : ""}`}>
         {showDashboard && <MonitoringHeader className={styles.dashboardHeading} />}
         <aside className={`workspace-sidebar ${styles.sidebar}`}>
