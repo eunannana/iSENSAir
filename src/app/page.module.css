@@ -50,14 +50,70 @@
 .sidebar :global(button[aria-current="page"]) [data-nav-icon] { color: #d0eee4; }
 .sidebarToggle, .menuTooltip { display: none; }
 
+.sidebar :global(.workspace-nav) { position: relative; isolation: isolate; }
+.sidebar :global(.workspace-nav button) { position: relative; z-index: 1; }
+
+.navIndicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 5px;
+  background: #305c61;
+  box-shadow: inset 3px 0 #79c5af;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.sidebar :global(.workspace-nav[data-indicator-ready="true"]) > .navIndicator { visibility: visible; }
+.sidebar :global(.workspace-nav[data-indicator-ready="true"] button[aria-current="page"]) {
+  background: transparent;
+  box-shadow: none;
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  .navIndicator {
+    transition: transform 260ms cubic-bezier(.22, .75, .25, 1), height 220ms ease-out, width 220ms ease-out;
+  }
+
+  .sidebar :global(.workspace-nav) button { position: relative; isolation: isolate; }
+
+  .sidebar :global(.workspace-nav) button:is(:hover, :focus-visible)::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: linear-gradient(110deg, transparent 21%, rgb(83 193 185 / 25%) 42%, rgb(213 251 241 / 36%) 49%, rgb(117 176 229 / 23%) 53%, transparent 76%);
+    background-size: 230% 100%;
+    pointer-events: none;
+    animation: navMenuSweep 640ms cubic-bezier(.2, .65, .25, 1) both;
+  }
+
+  .sidebar :global(.workspace-nav) button:is(:hover, :focus-visible)::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 18px;
+    z-index: -1;
+    width: 24px;
+    height: 24px;
+    border: 1px solid rgb(173 246 224 / 70%);
+    border-radius: 50%;
+    background: radial-gradient(circle, rgb(116 241 211 / 42%), transparent 72%);
+    box-shadow: 0 0 9px rgb(127 237 220 / 52%);
+    pointer-events: none;
+    animation: navIconAura 600ms ease-out both;
+  }
+
+  .workspace[data-sidebar-collapsed="true"] .sidebar :global(.workspace-nav) button::after { left: 50%; }
+
   .sidebar [data-nav-icon] {
     transform-origin: center;
     transition: filter 180ms ease;
   }
 
   .sidebar :global(.workspace-nav) button:is(:hover, :focus-visible) [data-nav-icon] {
-    filter: drop-shadow(0 0 2px currentColor);
+    filter: brightness(1.22) drop-shadow(0 0 4px currentColor);
   }
 
   .sidebar button:is(:hover, :focus-visible) [data-nav-icon="dashboard"] path {
@@ -69,7 +125,7 @@
   .sidebar button:is(:hover, :focus-visible) [data-nav-icon="dashboard"] path:nth-child(3) { animation-delay: 80ms; }
   .sidebar button:is(:hover, :focus-visible) [data-nav-icon="dashboard"] path:nth-child(4) { animation-delay: 120ms; }
   .sidebar button:is(:hover, :focus-visible) [data-nav-icon="readings"] { animation: navIconPulse 420ms ease-out; }
-  .sidebar button:is(:hover, :focus-visible) [data-nav-icon="alerts"] { animation: navIconBell 420ms ease-out; }
+  .sidebar button:is(:hover, :focus-visible) [data-nav-icon="alerts"] { animation: navSidebarBell 490ms ease-out; }
   .sidebar button:is(:hover, :focus-visible) [data-nav-icon="ai"] { animation: navIconSpark 420ms ease-out; }
 
   .sidebar button:is(:hover, :focus-visible) [data-nav-icon="trends"] path:last-child,
@@ -102,9 +158,21 @@
   .sidebarToggle:is(:hover, :focus-visible) svg { transform: scale(1.12); }
 }
 
+@keyframes navMenuSweep {
+  from { background-position: 100% 0; opacity: .25; }
+  40% { opacity: 1; }
+  to { background-position: 0 0; opacity: 0; }
+}
+
+@keyframes navIconAura {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(.45); }
+  26% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.65); }
+}
+
 @keyframes navIconTile {
   0%, 100% { transform: scale(1); }
-  45% { transform: scale(1.18); }
+  45% { transform: scale(1.29); }
 }
 
 @keyframes navIconDraw {
@@ -119,24 +187,24 @@
 
 @keyframes navIconSlide {
   0%, 100% { transform: translateX(0); }
-  40% { transform: translateX(2.5px); }
-  70% { transform: translateX(-1.5px); }
+  40% { transform: translateX(3.4px); }
+  70% { transform: translateX(-2px); }
 }
 
 @keyframes navIconInfo {
   0%, 100% { transform: scale(1); }
-  45% { transform: scale(1.19); }
+  45% { transform: scale(1.28); }
 }
 
 @keyframes navIconBook {
   0%, 100% { transform: scaleX(1); }
-  28% { transform: scaleX(.76); }
-  68% { transform: scaleX(1.13); }
+  28% { transform: scaleX(.62); }
+  68% { transform: scaleX(1.2); }
 }
 
 @keyframes navIconPulse {
   0%, 100% { transform: scale(1); }
-  35% { transform: scaleY(1.26); }
+  35% { transform: scaleY(1.36); }
   65% { transform: scaleY(.92); }
 }
 
@@ -147,9 +215,17 @@
   80% { transform: rotate(-5deg); }
 }
 
+@keyframes navSidebarBell {
+  0%, 100% { transform: rotate(0); }
+  24% { transform: rotate(-22deg); }
+  48% { transform: rotate(18deg); }
+  70% { transform: rotate(-10deg); }
+  86% { transform: rotate(5deg); }
+}
+
 @keyframes navIconSpark {
   0%, 100% { transform: rotate(0) scale(1); }
-  45% { transform: rotate(18deg) scale(1.2); }
+  45% { transform: rotate(30deg) scale(1.3); }
 }
 
 .sectionContent {
@@ -281,6 +357,7 @@
 
   .sidebarToggle {
     position: absolute;
+    z-index: 2;
     top: 9px;
     right: 9px;
     display: grid;
@@ -294,7 +371,8 @@
   .sidebarToggle:hover { background: #284e55; }
 
   .workspace[data-sidebar-collapsed="true"] .sidebarToggle {
-    position: static;
+    position: relative;
+    inset: auto;
     margin: 6px auto 0;
   }
 

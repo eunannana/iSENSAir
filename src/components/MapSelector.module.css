@@ -89,9 +89,18 @@
 .liveView[data-status="checking"] { color: #225980; background: #e8f3fc; }
 
 @media (prefers-reduced-motion: no-preference) {
+  .stationsPanel :global(.network-refresh:disabled span) {
+    display: inline-block;
+    animation: stationRefreshTurn 580ms ease-out;
+  }
   .liveView:is([data-status="connected"], [data-status="reporting"]) > span:first-child {
     animation: liveViewPulse 1.8s ease-in-out infinite;
   }
+}
+
+@keyframes stationRefreshTurn {
+  from { transform: rotate(0); }
+  to { transform: rotate(360deg); }
 }
 
 @keyframes liveViewPulse {
@@ -258,7 +267,12 @@
     transform-origin: center bottom;
     transition: transform 180ms ease-out;
   }
-  .mapCanvas .previewPin > span > svg { transform: translateY(-3px) scale(1.13); }
+  .mapCanvas .previewPin > span > svg,
+  .mapCanvas :global(.leaflet-marker-icon:is(:hover, :focus-visible)) > span > svg {
+    transform: translateY(-3px) scale(1.13);
+  }
+
+  .stationTooltip:global(.leaflet-tooltip) { animation: revealStationTooltip 180ms ease-out; }
 
   .pinPulse::before {
     content: "";
@@ -275,6 +289,11 @@
 
   .stationsPanel :global(.network-arrow) { transition: transform 170ms ease-out; }
   .stationsPanel :global(.network-station:is(:hover, :focus-visible) .network-arrow) { transform: translateX(3px); }
+}
+
+@keyframes revealStationTooltip {
+  from { opacity: 0; }
+  to { opacity: .98; }
 }
 
 @keyframes selectedPinRing {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import MonitoringHeader, { MonitoringBrand } from "@/components/MonitoringHeader";
 import NavigationIcon from "@/components/NavigationIcon";
@@ -34,6 +34,8 @@ type PageView = keyof typeof titles;
 
 const stationViews = ["readings", "trends", "records", "ai", "reports"] as const;
 const defaultStationKey = "eastwater-preferred-station";
+const sidebarPreferenceKey = "isens-air-sidebar-collapsed";
+const lastViewKey = "isens-air-last-view";
 
 export default function Page() {
   const { appearance, setAppearance } = useAppearance();
@@ -50,17 +52,65 @@ export default function Page() {
   const [noticesOpen, setNoticesOpen] = useState(false);
   const [showBackToTop, setShowBackToTop] = useState(false);
   const network = useStationNetwork();
+  const navRef = useRef<HTMLElement>(null);
+  const indicatorRef = useRef<HTMLSpanElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const linkedView = new URLSearchParams(window.location.search).get("view");
-    if (linkedView === "about" || linkedView === "manual") setView(linkedView);
-    const stored = localStorage.getItem(defaultStationKey);
-    const preferred = monitoringStations.find((entry) => entry.name === stored);
-    if (preferred) {
-      setPreferredStation(preferred.name);
-      setStation(preferred);
+    const explicitView = linkedView === "about" || linkedView === "manual" ? linkedView : null;
+    if (explicitView) setView(explicitView);
+
+    try {
+      setSidebarCollapsed(localStorage.getItem(sidebarPreferenceKey) === "true");
+      const preferred = monitoringStations.find((entry) => entry.name === localStorage.getItem(defaultStationKey));
+      if (preferred) {
+        setPreferredStation(preferred.name);
+        setStation(preferred);
+      }
+
+      if (explicitView) {
+        localStorage.setItem(lastViewKey, explicitView);
+      } else {
+        const savedView = localStorage.getItem(lastViewKey);
+        if (savedView && Object.prototype.hasOwnProperty.call(titles, savedView)) setView(savedView as PageView);
+      }
+    } catch {
+      // Direct links and in-page navigation work even without browser storage.
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    const indicator = indicatorRef.current;
+    const active = nav?.querySelector<HTMLElement>('button[aria-current="page"]');
+    if (!nav || !indicator || !active) return;
+
+    function alignIndicator() {
+      if (!nav || !indicator || !active) return;
+      const menu = nav.getBoundingClientRect();
+      const item = active.getBoundingClientRect();
+      indicator.style.width = `${item.width}px`;
+      indicator.style.height = `${item.height}px`;
+      indicator.style.transform = `translate(${item.left - menu.left}px, ${item.top - menu.top - nav.clientTop}px)`;
+      nav.dataset.indicatorReady = String(item.height > 0);
     }
 
+    alignIndicator();
+    const observer = new ResizeObserver(alignIndicator);
+    observer.observe(nav);
+    observer.observe(active);
+    return () => observer.disconnect();
+  }, [view, menuExpanded, sidebarCollapsed]);
+
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    if (!content || view === "dashboard" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const fade = content.animate([{ opacity: .65 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
+    return () => fade.cancel();
+  }, [view]);
+
+  useEffect(() => {
     const update = () => {
       setShowBackToTop(window.scrollY > 300);
       setMenuTooltip(null);
@@ -78,6 +128,11 @@ export default function Page() {
       window.history.replaceState(null, "", "/");
     }
     setView(next);
+    try {
+      localStorage.setItem(lastViewKey, next);
+    } catch {
+      // Navigation still works for the current page.
+    }
     if (next === "dashboard") setDashboardReset((value) => value + 1);
     setMenuExpanded(false);
     setMenuTooltip(null);
@@ -225,8 +280,14 @@ export default function Page() {
             aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
             title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
             onClick={() => {
+              const next = !sidebarCollapsed;
               setMenuTooltip(null);
-              setSidebarCollapsed((collapsed) => !collapsed);
+              setSidebarCollapsed(next);
+              try {
+                localStorage.setItem(sidebarPreferenceKey, String(next));
+              } catch {
+                // Keep the selected state for the current page.
+              }
             }}
           >
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
@@ -245,6 +306,7 @@ export default function Page() {
             Dashboard menu <span aria-hidden="true">{menuExpanded ? "▴" : "▾"}</span>
           </button>
           <nav
+            ref={navRef}
             id="workspace-menu"
             className="workspace-nav"
             data-expanded={menuExpanded}
@@ -257,6 +319,7 @@ export default function Page() {
               if (event.key === "Escape") setMenuTooltip(null);
             }}
           >
+            <span ref={indicatorRef} className={styles.navIndicator} aria-hidden="true" />
             <p>Monitoring</p>
             {menuItem("dashboard")}
             {menuItem("readings")}
@@ -285,7 +348,7 @@ export default function Page() {
           </span>
         )}
 
-        <div className={showDashboard ? `workspace-content ${styles.networkWorkspace}` : `workspace-content ${styles.sectionContent}`} data-view={view}>
+        <div ref={contentRef} className={showDashboard ? `workspace-content ${styles.networkWorkspace}` : `workspace-content ${styles.sectionContent}`} data-view={view}>
           {view === "about" && <AboutProject />}
           {view === "manual" && <UserManual />}
           {showDashboard && (
