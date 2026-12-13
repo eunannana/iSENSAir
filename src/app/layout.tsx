@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import Footer from "@/components/Footer";
+import AppearanceProvider from "@/components/AppearanceProvider";
 import ScrollToTop from "@/components/ScrollToTop";
 import "leaflet/dist/leaflet.css";
 const geistSans = Geist({
@@ -28,9 +29,11 @@ export default function RootLayout({
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased flex flex-col min-h-screen`}
       >
-        <ScrollToTop />
-        <main className="flex-1">{children}</main>
-        <Footer />
+        <AppearanceProvider>
+          <ScrollToTop />
+          <main className="flex-1">{children}</main>
+          <Footer />
+        </AppearanceProvider>
       </body>
     </html>
   );

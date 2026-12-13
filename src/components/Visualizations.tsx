@@ -42,8 +42,7 @@ export default function Visualizations({
   return (
     <section className="mt-10 rounded-2xl border border-gray-200 bg-white p-6 md:p-8">
       <div className="flex items-center gap-3">
-        <div className="h-8 w-8 rounded-md bg-gradient-to-br from-indigo-400 to-cyan-400" />
-        <h2 className="text-2xl font-semibold text-gray-800">
+        <h2 className="river-label text-2xl font-semibold">
           Visualizations
         </h2>
       </div>
@@ -57,7 +56,7 @@ export default function Visualizations({
               className={[
                 "pb-3 transition-colors",
                 active === t.key
-                  ? "border-b-2 border-rose-500 text-rose-600"
+                  ? "river-label border-b-2 border-current"
                   : "text-gray-500 hover:text-gray-700",
               ].join(" ")}
             >

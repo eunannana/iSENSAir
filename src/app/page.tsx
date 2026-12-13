@@ -6,6 +6,7 @@ import Link from "next/link";
 import MonitoringHeader, { MonitoringBrand } from "@/components/MonitoringHeader";
 import NavigationIcon from "@/components/NavigationIcon";
 import AboutProject from "@/components/AboutProject";
+import { useAppearance } from "@/components/AppearanceProvider";
 import WeconTable, { type StationView } from "@/components/WeconTable";
 import { monitoringStations, type MonitoringStation } from "@/lib/monitoringStations";
 import useStationNetwork, { sampleTime, stationStatusLabels } from "@/lib/useStationNetwork";
@@ -34,6 +35,7 @@ const stationViews = ["readings", "trends", "records", "ai", "reports"] as const
 const defaultStationKey = "eastwater-preferred-station";
 
 export default function Page() {
+  const { appearance, setAppearance } = useAppearance();
   const [view, setView] = useState<PageView>("dashboard");
   const [station, setStation] = useState<MonitoringStation>(monitoringStations[1]);
   const [menuExpanded, setMenuExpanded] = useState(false);
@@ -284,7 +286,7 @@ export default function Page() {
           </span>
         )}
 
-        <div className={showDashboard ? `workspace-content ${styles.networkWorkspace}` : "workspace-content"}>
+        <div className={showDashboard ? `workspace-content ${styles.networkWorkspace}` : `workspace-content ${styles.sectionContent}`} data-view={view}>
           {view === "about" && <AboutProject />}
           {showDashboard && (
             <MapSelector
@@ -384,10 +386,22 @@ export default function Page() {
             <section>
               <header className="workspace-heading">
                 <h1>Settings</h1>
-                <p>Choose your default station and check the telemetry connection.</p>
+                <p>Customize your display, choose a default station, and check the telemetry connection.</p>
               </header>
               <div className="station-panel workspace-panel space-y-4">
                 <h2>Display preferences</h2>
+                <fieldset className={styles.appearanceChoices}>
+                  <legend>Appearance</legend>
+                  <div>
+                    {(["day", "night"] as const).map((mode) => (
+                      <label key={mode}>
+                        <input type="radio" name="appearance" value={mode} checked={appearance === mode} onChange={() => setAppearance(mode)} />
+                        <span>{mode === "day" ? "☀" : "☾"}</span>
+                        {mode === "day" ? "Day" : "Night"}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
                 <label className="workspace-field">
                   <span>Default monitoring station</span>
                   <select

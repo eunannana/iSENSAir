@@ -2212,7 +2212,7 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
             key={page}
             onClick={() => setCurrentPage(page)}
             className={`rounded-lg px-3 py-1 ${
-              currentPage === page ? "bg-blue-600 text-white" : "border"
+              currentPage === page ? "river-action" : "border"
             }`}
           >
             {page}
@@ -2290,7 +2290,7 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
                       </div>
 
                       {/* MINI STATUS */}
-                      <div className="rounded-2xl border bg-gray-50 p-5">
+                        <div className="river-tint rounded-2xl border p-5">
                         <p className="text-xs font-semibold uppercase tracking-[0.28em] text-slate-500">
                           Daily Classification
                         </p>
@@ -2607,7 +2607,7 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
                   <button
                     onClick={handleGetMoreAIInsight}
                     disabled={aiWindowRows.length === 0 || loadingAIHistory}
-                    className="w-full max-w-xl rounded-xl bg-teal-800 px-6 py-3 text-sm font-semibold text-white shadow-md transition hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-50"
+                    className="river-action w-full max-w-xl rounded-xl px-6 py-3 text-sm font-semibold shadow-md transition hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     Get More AI Insight
                   </button>
@@ -2671,11 +2671,7 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
                   <button
                     onClick={() => fetchHistorical(start, end)}
                     disabled={loadingHistorical || isDateRangeOverLimit}
-                    className={`h-[38px] rounded-lg px-4 py-2 text-sm text-white ${
-                      loadingHistorical || isDateRangeOverLimit
-                        ? "cursor-not-allowed bg-blue-400"
-                        : "bg-blue-600 hover:bg-blue-700"
-                    }`}
+                    className={`h-[38px] rounded-lg px-4 py-2 text-sm disabled:cursor-not-allowed ${view === "reports" ? "river-tint river-label border border-(--river-line)" : "river-action"}`}
                   >
                     {loadingHistorical ? "Loading..." : "Load Data"}
                   </button>
@@ -2684,7 +2680,7 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
                     <button
                       onClick={handleExportPDF}
                       disabled={view === "reports" && !reportReady}
-                      className="h-[38px] rounded-lg bg-gray-800 px-4 py-2 text-sm text-white"
+                      className="river-action h-[38px] rounded-lg px-4 py-2 text-sm"
                     >
                       {view === "reports" ? "Generate full PDF" : "Export PDF"}
                     </button>
@@ -2694,11 +2690,11 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
 
               {view === "reports" && (
                 <section className="mb-4 border-t border-slate-200 pt-4">
-                  <h3 className="font-semibold text-gray-800">Report preview</h3>
+                  <h3 className="river-label font-semibold">Report preview</h3>
                   <p className="mt-1 text-sm text-gray-600">{stationLabel} · {reportRange}</p>
                   {reportReady ? (
                     <div className="mt-4 space-y-4 text-sm">
-                      <dl className="grid gap-3 rounded-md bg-slate-50 p-3 sm:grid-cols-3">
+                      <dl className="river-tint grid gap-3 rounded-md p-3 sm:grid-cols-3">
                         <div><dt className="text-gray-600">Daily samples</dt><dd className="font-semibold">{dailySampleCount}</dd></div>
                         <div><dt className="text-gray-600">Overall class</dt><dd className="font-semibold">{latestAssessment.className}</dd></div>
                         <div><dt className="text-gray-600">Hourly records in PDF</dt><dd className="font-semibold">{representativeHistoricalRows.length}</dd></div>
@@ -2737,7 +2733,7 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
                         <div className="overflow-x-auto">
                           <table className="w-full text-left">
                             <caption className="pb-2 text-left font-semibold">Historical readings · up to 3 latest hourly records</caption>
-                            <thead className="bg-slate-50">
+                            <thead className="river-tint">
                               <tr>
                                 <th scope="col" className="px-2 py-1">Timestamp</th>
                                 {SENSOR_KEYS.map((key) => <th key={key} scope="col" className="px-2 py-1">{SENSOR_META[key].shortLabel}</th>)}

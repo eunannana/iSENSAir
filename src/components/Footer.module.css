@@ -1,7 +1,7 @@
 .footer {
   margin-top: 64px;
   border-top: 1px solid var(--river-line);
-  background: #fff;
+  background: var(--river-surface);
   color: var(--river-text);
   font-family: var(--font-geist-sans), sans-serif;
   font-size: .8rem;

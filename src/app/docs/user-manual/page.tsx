@@ -23,11 +23,11 @@ export default function UserManualPage() {
 
   return (
     <main className="min-h-screen bg-white">
-      <section className="border-b border-gray-200 bg-gradient-to-b from-blue-50 to-white">
+      <section className="river-tint border-b border-(--river-line)">
         <div className="container mx-auto px-4 py-14 md:px-6 md:py-16">
           <Link href="/" className="monitoring-back">← Back to dashboard</Link>
           <div className="mx-auto max-w-4xl text-center">
-            <span className="mb-4 inline-flex rounded-full border border-blue-200 bg-white px-4 py-1 text-sm font-medium text-blue-600 shadow-sm">
+            <span className="river-label mb-4 inline-flex rounded-full border border-(--river-line) bg-white px-4 py-1 text-sm font-medium shadow-sm">
               Documentation
             </span>
 
@@ -45,7 +45,7 @@ export default function UserManualPage() {
                 href={PDF_PATH}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow transition hover:bg-blue-700"
+                className="river-action rounded-xl px-6 py-3 text-sm font-semibold shadow transition"
               >
                 📖 Open PDF in New Tab
               </a>
@@ -81,7 +81,7 @@ export default function UserManualPage() {
               onClick={() => setViewMode("flipbook")}
               className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
                 viewMode === "flipbook"
-                  ? "bg-blue-600 text-white shadow"
+                  ? "river-action shadow"
                   : "text-gray-700 hover:bg-white"
               }`}
             >
@@ -93,7 +93,7 @@ export default function UserManualPage() {
               onClick={() => setViewMode("pdf")}
               className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
                 viewMode === "pdf"
-                  ? "bg-blue-600 text-white shadow"
+                  ? "river-action shadow"
                   : "text-gray-700 hover:bg-white"
               }`}
             >

@@ -1,7 +1,7 @@
 export default function AboutProject() {
     return (
         <section className="station-panel p-5 sm:p-7">
-                <h1 className="text-3xl md:text-4xl font-extrabold text-gray-800 mb-6">
+                <h1 className="river-label text-3xl md:text-4xl font-extrabold mb-6">
                     About the Project
                 </h1>
 
@@ -38,7 +38,7 @@ export default function AboutProject() {
                     and informed decision-making for sustainable water resource management.
                 </p>
 
-                <h2 className="text-2xl font-bold text-gray-800 mb-4">Contact</h2>
+                <h2 className="river-label text-2xl font-bold mb-4">Contact</h2>
                 <p className="text-gray-700">
                     For more information, please contact:{" "}
                     <a

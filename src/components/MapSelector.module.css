@@ -4,7 +4,7 @@
   margin-bottom: 16px;
   border: 1px solid var(--river-line);
   border-radius: 8px;
-  background: #fff;
+  background: var(--river-surface);
   overflow: hidden;
 }
 
@@ -50,12 +50,14 @@
 .mapHeading:global(.network-panel-heading) {
   padding-block: 7px;
   border-bottom: 1px solid var(--river-line);
-  background: #fff;
+  background: var(--river-surface);
 }
 
 .mapPanel:global(.monitoring-surface),
 .stationsPanel:global(.monitoring-surface) {
   border-radius: 5px;
+  background-color: var(--river-surface);
+  color: var(--river-ink);
 }
 
 .mapSelection {
@@ -237,3 +239,49 @@
 
 .tooltipTag { color: #536278; }
 .tooltipStatus { margin-top: 4px; font-weight: 650; }
+
+:global([data-appearance="night"]) .totalMetric { background: var(--river-blue-soft); color: var(--river-blue); }
+:global([data-appearance="night"]) .reportingMetric { background: var(--river-teal-soft); color: var(--river-teal); }
+:global([data-appearance="night"]) .noDataMetric { background: var(--river-indigo-soft); color: var(--river-indigo); }
+:global([data-appearance="night"]) .unavailableMetric { background: var(--river-amber-soft); color: var(--river-amber); }
+
+:global([data-appearance="night"]) .liveView { background: var(--river-canvas); color: var(--river-text); }
+:global([data-appearance="night"]) .liveView:is([data-status="connected"], [data-status="reporting"]) {
+  background: var(--river-teal-soft);
+  color: var(--river-teal);
+}
+:global([data-appearance="night"]) .liveView[data-status="checking"] {
+  background: var(--river-blue-soft);
+  color: var(--river-blue);
+}
+
+:global([data-appearance="night"]) .mapCanvas {
+  background: var(--river-blue-soft);
+}
+:global([data-appearance="night"]) .mapCanvas :global(.leaflet-tile-pane) {
+  filter: brightness(.7) saturate(.75);
+}
+
+:global([data-appearance="night"]) .mapPanel :global(.network-map-reset),
+:global([data-appearance="night"]) .stationsPanel :global(.network-refresh),
+:global([data-appearance="night"]) .mapCanvas :global(.leaflet-bar a) {
+  background: var(--river-surface);
+  border-color: var(--river-line);
+  color: var(--river-ink);
+}
+
+:global([data-appearance="night"]) .mapPanel :global(.network-map-reset:hover),
+:global([data-appearance="night"]) .stationsPanel :global(.network-refresh:hover:not(:disabled)),
+:global([data-appearance="night"]) .stationsPanel :global(.network-station:hover),
+:global([data-appearance="night"]) .mapCanvas :global(.leaflet-bar a:hover) {
+  background: var(--river-blue-soft);
+}
+
+:global([data-appearance="night"]) .mapCanvas :global(.leaflet-control-attribution) {
+  background: var(--river-surface);
+  color: var(--river-text);
+}
+
+:global([data-appearance="night"]) .mapCanvas :global(.leaflet-control-attribution a) {
+  color: var(--river-blue);
+}
