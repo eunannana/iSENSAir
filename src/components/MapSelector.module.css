@@ -2,16 +2,13 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   margin-bottom: 16px;
-  border: 1px solid var(--river-line);
-  border-radius: 9px;
+  border-block: 1px solid var(--river-line);
   background: #fff;
   overflow: hidden;
 }
 
-.totalMetric { background: #dbeeff; color: #225980; }
-.reportingMetric { background: #d9f3e9; color: #276d5b; }
-.noDataMetric { background: #e8ebfa; color: #4c5d75; }
-.unavailableMetric { background: #ffebcd; color: #855221; }
+.reportingMetric dd { color: #256958; }
+.unavailableMetric dd { color: #8a581f; }
 
 .metrics div {
   display: grid;
@@ -49,7 +46,13 @@
 
 .mapHeading:global(.network-panel-heading) {
   padding-block: 7px;
-  background: #eaf4fc;
+  border-bottom: 1px solid var(--river-line);
+  background: #fff;
+}
+
+.mapPanel:global(.monitoring-surface),
+.stationsPanel:global(.monitoring-surface) {
+  border-radius: 5px;
 }
 
 .stationPicker {

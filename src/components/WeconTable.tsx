@@ -17,6 +17,7 @@ export type StationView = "readings" | "trends" | "records" | "ai" | "reports";
 
 type Props = {
   initialArea: string;
+  stationLabel?: string;
   view?: StationView;
 };
 
@@ -248,7 +249,7 @@ const CLASS_DISPLAY: Record<
   },
 };
 
-export default function WeconTable({ initialArea, view }: Props) {
+export default function WeconTable({ initialArea, stationLabel = initialArea, view }: Props) {
   const area = initialArea;
 
   const [data, setData] = useState<RowData[]>([]);
@@ -268,6 +269,8 @@ export default function WeconTable({ initialArea, view }: Props) {
   const [loadingAIHistory, setLoadingAIHistory] = useState(false);
 
   const [tableSortKey, setTableSortKey] = useState<TableSortKey>("Timestamp");
+  const [selectedSensors, setSelectedSensors] = useState<readonly (typeof SENSOR_KEYS)[number][]>(SENSOR_KEYS);
+  const [loadedRange, setLoadedRange] = useState<{ start: string; end: string } | null>(null);
   const [tableSortAsc, setTableSortAsc] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState<number | "all">(10);
@@ -665,10 +668,12 @@ export default function WeconTable({ initialArea, view }: Props) {
       }
 
       setData(arr);
+      setLoadedRange({ start: fetchStart, end: fetchEnd });
       setCurrentPage(1);
     } catch {
       setErrorMsg("Failed to load historical data");
       setData([]);
+      setLoadedRange(null);
     } finally {
       setLoadingHistorical(false);
     }
@@ -1419,10 +1424,11 @@ export default function WeconTable({ initialArea, view }: Props) {
   const visualizationDriverSummaries = useMemo(() => {
     if (!visualizationRows.length) return [];
 
-    return SENSOR_KEYS.map((key) => buildDriverSummary(visualizationRows, key))
+    const sensors = view === "reports" ? SENSOR_KEYS : selectedSensors;
+    return sensors.map((key) => buildDriverSummary(visualizationRows, key))
       .filter((item) => item.latest !== null || item.average !== null)
       .sort((a, b) => b.severityScore - a.severityScore);
-  }, [visualizationRows]);
+  }, [visualizationRows, selectedSensors, view]);
 
   const keyTrendItems = useMemo(() => {
     return visualizationDriverSummaries
@@ -1543,11 +1549,21 @@ export default function WeconTable({ initialArea, view }: Props) {
     const obj: Record<string, string> = {};
 
     Object.keys(first).forEach((key) => {
-      obj[key] = key.toLowerCase().includes("time") ? "datetime" : "number";
+      if (key.toLowerCase().includes("time")) obj[key] = "datetime";
+      else if (selectedSensors.some((sensor) => sensor === key)) obj[key] = "number";
     });
 
     return obj;
-  }, [sortedData]);
+  }, [sortedData, selectedSensors]);
+
+  function updateSensorFilter(nextSensors: readonly (typeof SENSOR_KEYS)[number][]) {
+    setSelectedSensors(nextSensors);
+    setCurrentPage(1);
+    if (tableSortKey !== "Timestamp" && !nextSensors.includes(tableSortKey)) {
+      setTableSortKey("Timestamp");
+      setTableSortAsc(false);
+    }
+  }
 
   const handleTableSort = (key: TableSortKey) => {
     setCurrentPage(1);
@@ -1621,6 +1637,16 @@ export default function WeconTable({ initialArea, view }: Props) {
     dailySampleCount,
   ]);
 
+  const reportReady = !loadingHistorical && loadedRange?.start === start && loadedRange?.end === end;
+  const latestForReport = displayedSnapshotRow || latestRow;
+  const reportRange = `${formatDisplayDate(start)} - ${formatDisplayDate(end)}`;
+  const representativeHistoricalRows = useMemo(() => {
+    if (view && view !== "reports") return [];
+    return compressRowsToHourlyRepresentative(sortedData)
+      .sort((a, b) => parseTimestamp(b.Timestamp) - parseTimestamp(a.Timestamp))
+      .slice(0, 72);
+  }, [sortedData, view]);
+
   const handleExportPDF = () => {
     const pdf = new jsPDF("p", "mm", "a4");
     const pageWidth = pdf.internal.pageSize.getWidth();
@@ -1633,15 +1659,6 @@ export default function WeconTable({ initialArea, view }: Props) {
       minute: "2-digit",
       second: "2-digit",
     });
-
-    const reportRange = `${formatDisplayDate(start)} - ${formatDisplayDate(end)}`;
-
-    const latestForReport = displayedSnapshotRow || latestRow;
-    const representativeHistoricalRows = compressRowsToHourlyRepresentative(
-      sortedData,
-    )
-      .sort((a, b) => parseTimestamp(b.Timestamp) - parseTimestamp(a.Timestamp))
-      .slice(0, 72);
 
     let currentY = 16;
 
@@ -1665,7 +1682,7 @@ export default function WeconTable({ initialArea, view }: Props) {
     pdf.setFont("helvetica", "normal");
     pdf.setFontSize(10);
     pdf.setTextColor(100, 116, 139);
-    pdf.text(`Area: ${area}`, 14, currentY);
+    pdf.text(`Area: ${stationLabel}`, 14, currentY);
     pdf.text(`Generated: ${generatedAt}`, 196, currentY, { align: "right" });
 
     currentY += 6;
@@ -2606,19 +2623,22 @@ export default function WeconTable({ initialArea, view }: Props) {
               <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <h2 className="flex items-center gap-2 font-semibold text-gray-800">
-                    {view === "reports" ? "Station monitoring report" : "Historical Data Analysis"}
+                    {view === "reports" ? "Full station report" :
+                      view === "trends" ? "Chart filters" :
+                        view === "records" ? "Table filters" : "Historical Data Analysis"}
                   </h2>
                   <p className="mt-1 text-sm text-gray-500">
                     {view === "reports"
-                      ? "Choose a date range, load the data, then export the station summary as a PDF."
-                      : "Choose a date range to review historical station readings."}
+                      ? "Load the selected dates before generating the full PDF."
+                      : "Choose a date range and the sensors you want to review."}
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-end justify-end gap-3">
                   <div className="flex flex-col">
-                    <label className="mb-1 text-xs text-gray-500">Start</label>
+                    <label htmlFor="history-start" className="mb-1 text-xs text-gray-500">Start</label>
                     <input
+                      id="history-start"
                       type="date"
                       value={start}
                       onChange={(e) => handleStartDateChange(e.target.value)}
@@ -2628,8 +2648,9 @@ export default function WeconTable({ initialArea, view }: Props) {
                   </div>
 
                   <div className="flex flex-col">
-                    <label className="mb-1 text-xs text-gray-500">End</label>
+                    <label htmlFor="history-end" className="mb-1 text-xs text-gray-500">End</label>
                     <input
+                      id="history-end"
                       type="date"
                       value={end}
                       onChange={(e) => handleEndDateChange(e.target.value)}
@@ -2659,14 +2680,113 @@ export default function WeconTable({ initialArea, view }: Props) {
                     {loadingHistorical ? "Loading..." : "Load Data"}
                   </button>
 
-                  <button
-                    onClick={handleExportPDF}
-                    className="h-[38px] rounded-lg bg-gray-800 px-4 py-2 text-sm text-white"
-                  >
-                    Export PDF
-                  </button>
+                  {(!view || view === "reports") && (
+                    <button
+                      onClick={handleExportPDF}
+                      disabled={view === "reports" && !reportReady}
+                      className="h-[38px] rounded-lg bg-gray-800 px-4 py-2 text-sm text-white"
+                    >
+                      {view === "reports" ? "Generate full PDF" : "Export PDF"}
+                    </button>
+                  )}
                 </div>
               </div>
+
+              {view === "reports" && (
+                <section className="mb-4 border-t border-slate-200 pt-4">
+                  <h3 className="font-semibold text-gray-800">Report preview</h3>
+                  <p className="mt-1 text-sm text-gray-600">{stationLabel} · {reportRange}</p>
+                  {reportReady ? (
+                    <div className="mt-4 space-y-4 text-sm">
+                      <dl className="grid gap-3 rounded-md bg-slate-50 p-3 sm:grid-cols-3">
+                        <div><dt className="text-gray-600">Daily samples</dt><dd className="font-semibold">{dailySampleCount}</dd></div>
+                        <div><dt className="text-gray-600">Overall class</dt><dd className="font-semibold">{latestAssessment.className}</dd></div>
+                        <div><dt className="text-gray-600">Hourly records in PDF</dt><dd className="font-semibold">{representativeHistoricalRows.length}</dd></div>
+                      </dl>
+                      <div>
+                        <h4 className="font-semibold">Latest readings</h4>
+                        {latestForReport ? (
+                          <>
+                            <p className="mt-1 text-gray-600">{formatDisplayDateTime(latestForReport.Timestamp)}</p>
+                            <dl className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-3">
+                              {SENSOR_KEYS.map((key) => (
+                                <div key={key}>
+                                  <dt className="text-gray-600">{SENSOR_META[key].label}</dt>
+                                  <dd>{formatMetric(toNullableNumber(latestForReport[key]), SENSOR_META[key].unit)}</dd>
+                                </div>
+                              ))}
+                            </dl>
+                          </>
+                        ) : <p className="text-gray-600">No readings available.</p>}
+                      </div>
+                      <div>
+                        <h4 className="font-semibold">Seven-day AI analysis</h4>
+                        <p className="mt-1 text-gray-600">
+                          {aiDecision?.executiveSummary || (loadingAIDecision || loadingAIHistory
+                            ? "Preparing the AI analysis…"
+                            : "No AI analysis available.")}
+                        </p>
+                      </div>
+                      <div>
+                        <h4 className="font-semibold">Historical trends</h4>
+                        <p className="mt-1 text-gray-600">
+                          {keyTrendItems.length ? keyTrendItems.map((item) => `${item.label}: ${item.direction}`).join(" · ") : "No significant trend shift detected."}
+                        </p>
+                      </div>
+                      {representativeHistoricalRows.length > 0 && (
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left">
+                            <caption className="pb-2 text-left font-semibold">Historical readings · up to 3 latest hourly records</caption>
+                            <thead className="bg-slate-50">
+                              <tr>
+                                <th scope="col" className="px-2 py-1">Timestamp</th>
+                                {SENSOR_KEYS.map((key) => <th key={key} scope="col" className="px-2 py-1">{SENSOR_META[key].shortLabel}</th>)}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {representativeHistoricalRows.slice(0, 3).map((row) => (
+                                <tr key={row.Timestamp} className="border-b border-slate-200">
+                                  <td className="whitespace-nowrap px-2 py-1">{formatDisplayDateTime(row.Timestamp)}</td>
+                                  {SENSOR_KEYS.map((key) => <td key={key} className="px-2 py-1">{roundValue(row[key])}</td>)}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  ) : <p className="mt-2 text-sm text-gray-600">Load the selected date range to see the report preview.</p>}
+                </section>
+              )}
+
+              {view !== "reports" && (
+                <details className="mb-4 rounded-lg border border-slate-200 bg-white px-3 py-2">
+                  <summary className="cursor-pointer text-sm font-semibold">
+                    Sensors · {selectedSensors.length === SENSOR_KEYS.length ? "All selected" : `${selectedSensors.length} selected`}
+                  </summary>
+                  <fieldset className="mt-3">
+                    <legend className="sr-only">Sensors to display</legend>
+                    <div className="mb-2 flex gap-3 text-sm text-blue-700">
+                      <button type="button" onClick={() => updateSensorFilter(SENSOR_KEYS)}>Select all</button>
+                      <button type="button" onClick={() => updateSensorFilter([])}>Clear selection</button>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                      {SENSOR_KEYS.map((key) => (
+                        <label key={key} className="flex items-center gap-2 text-sm text-gray-700">
+                          <input
+                            type="checkbox"
+                            checked={selectedSensors.includes(key)}
+                            onChange={(event) => updateSensorFilter(SENSOR_KEYS.filter(
+                              (sensor) => sensor === key ? event.target.checked : selectedSensors.includes(sensor),
+                            ))}
+                          />
+                          {key === "pH_Sensor" ? "pH" : SENSOR_META[key].label}
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                </details>
+              )}
 
               {isNoDataForSelectedRange && (
                 <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 p-5">
@@ -2700,7 +2820,10 @@ export default function WeconTable({ initialArea, view }: Props) {
                 </p>
               )}
 
-              <div className="space-y-6">
+              {view !== "reports" && selectedSensors.length === 0 && (
+                <p className="text-sm text-gray-600">Select at least one sensor to display readings.</p>
+              )}
+              <div className="space-y-6" hidden={selectedSensors.length === 0}>
                 <div hidden={view === "records" || view === "reports"} className="rounded-2xl border bg-gray-50 p-5">
                   <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
                     <div>
@@ -2864,7 +2987,7 @@ export default function WeconTable({ initialArea, view }: Props) {
                                 </button>
                               </th>
 
-                              {SENSOR_KEYS.map((key) => (
+                              {selectedSensors.map((key) => (
                                 <th key={key} className="px-3 py-2 text-left">
                                   <button
                                     type="button"
@@ -2895,7 +3018,7 @@ export default function WeconTable({ initialArea, view }: Props) {
                                   {formatDisplayDateTime(row.Timestamp)}
                                 </td>
 
-                                {SENSOR_KEYS.map((key) => (
+                                {selectedSensors.map((key) => (
                                   <td key={key} className="px-3 py-2">
                                     {roundValue(row[key])}
                                   </td>

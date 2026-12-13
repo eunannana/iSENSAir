@@ -160,6 +160,7 @@ export default function TrendView({
     Object.entries(schema).find(
       ([, t]) => t === "datetime"
     )?.[0] || "";
+  const availableSensors = SENSOR_KEYS.filter((key) => schema[key] === "number");
 
   const [param, setParam] =
     useState<string>("__all__");
@@ -223,7 +224,7 @@ export default function TrendView({
               <option value="__all__">
                 All Parameters
               </option>
-              {SENSOR_KEYS.map((c) => (
+              {availableSensors.map((c) => (
                 <option key={c} value={c}>
                   {c}
                 </option>
@@ -276,7 +277,7 @@ export default function TrendView({
       {/* ===== ALL PARAMETERS ===== */}
       {param === "__all__" && (
         <div className="mt-6 space-y-10">
-          {SENSOR_KEYS.map((p, idx) => (
+          {availableSensors.map((p, idx) => (
             <SingleChart
               key={p}
               rows={rows}

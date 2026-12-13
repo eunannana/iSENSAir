@@ -36,6 +36,9 @@ export default function Visualizations({
 
   if (!rows || rows.length === 0) return null;
 
+  const numericColumns = Object.keys(schema).filter((column) => schema[column] === "number");
+  const columnsKey = numericColumns.join(",");
+
   return (
     <section className="mt-10 rounded-2xl border border-gray-200 bg-white p-6 md:p-8">
       <div className="flex items-center gap-3">
@@ -67,6 +70,7 @@ export default function Visualizations({
       <div className="mt-6">
         {active === "trend" && (
           <TrendView
+            key={columnsKey}
             rows={rows}
             schema={schema}
             rangeStart={rangeStart}
@@ -74,10 +78,12 @@ export default function Visualizations({
           />
         )}
         {active === "hist" && (
-          <HistogramView rows={rows} schema={schema} />
+          <HistogramView key={columnsKey} rows={rows} schema={schema} />
         )}
         {active === "scatter" && (
-          <ScatterView rows={rows} schema={schema} />
+          numericColumns.length >= 2
+            ? <ScatterView key={columnsKey} rows={rows} schema={schema} />
+            : <p className="text-sm text-gray-600">Select at least two sensors for a scatter plot.</p>
         )}
       </div>
     </section>

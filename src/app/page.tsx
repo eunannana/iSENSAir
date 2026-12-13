@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import MonitoringHeader, { MonitoringBrand } from "@/components/MonitoringHeader";
 import NavigationIcon from "@/components/NavigationIcon";
+import AboutProject from "@/components/AboutProject";
 import WeconTable, { type StationView } from "@/components/WeconTable";
 import { monitoringStations, type MonitoringStation } from "@/lib/monitoringStations";
 import useStationNetwork, { sampleTime, stationStatusLabels } from "@/lib/useStationNetwork";
@@ -16,6 +17,7 @@ const MapSelector = dynamic(() => import("@/components/MapSelector"), {
 });
 
 const titles = {
+  about: "About",
   dashboard: "Dashboard",
   readings: "Latest readings",
   trends: "Historical trends",
@@ -44,6 +46,7 @@ export default function Page() {
   const network = useStationNetwork();
 
   useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("view") === "about") setView("about");
     const stored = localStorage.getItem(defaultStationKey);
     const preferred = monitoringStations.find((entry) => entry.name === stored);
     if (preferred) {
@@ -57,6 +60,9 @@ export default function Page() {
   }, []);
 
   function navigate(next: PageView) {
+    if (next !== "about" && new URLSearchParams(window.location.search).get("view") === "about") {
+      window.history.replaceState(null, "", "/");
+    }
     setView(next);
     setMenuExpanded(false);
     setNoticesOpen(false);
@@ -123,7 +129,7 @@ export default function Page() {
   }, [notices.length, noticesOpen]);
 
   return (
-    <div className="monitoring-page">
+    <div className={`monitoring-page ${styles.workspace}`}>
       <header className={styles.topBar}>
         <div className={`monitoring-frame ${styles.topBarInner}`}>
           <button type="button" onClick={() => navigate("dashboard")} aria-label="iSENS-Air dashboard">
@@ -212,13 +218,14 @@ export default function Page() {
             {menuItem("settings")}
 
             <div className="workspace-help">
-              <Link href="/about"><NavigationIcon name="about" /> About</Link>
+              {menuItem("about")}
               <Link href="/docs/user-manual"><NavigationIcon name="manual" /> User Manual</Link>
             </div>
           </nav>
         </aside>
 
         <div className={showDashboard ? `workspace-content ${styles.networkWorkspace}` : "workspace-content"}>
+          {view === "about" && <AboutProject />}
           {showDashboard && (
             <MapSelector
               onSelect={setStation}
@@ -260,7 +267,7 @@ export default function Page() {
                   <p>Readings, historical data and reports for {station.label} require a linked data feed.</p>
                 </div>
               ) : (
-                <WeconTable key={station.name} initialArea={station.dataKey} view={view as StationView} />
+                <WeconTable key={station.name} initialArea={station.dataKey} stationLabel={station.label} view={view as StationView} />
               )}
             </section>
           )}

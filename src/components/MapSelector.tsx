@@ -109,6 +109,7 @@ function StationMap({ onSelect, summaries, selectedStation, onResetSelection }: 
 
     // Leaflet owns the canvas and layers for the same React effect lifetime.
     const map = L.map(container, {
+      scrollWheelZoom: false,
       minZoom: 2,
       maxZoom: 18,
       maxBounds: [[-90, -180], [90, 180]],
@@ -267,14 +268,14 @@ export default function MapSelector({ onSelect, onOpenDetails, summaries, connec
   return (
     <>
       <dl className={`workspace-metrics ${styles.metrics}`} aria-label="Station network summary">
-        <div className={styles.totalMetric}><dt>Total stations</dt><dd>{monitoringStations.length}</dd></div>
+        <div><dt>Total stations</dt><dd>{monitoringStations.length}</dd></div>
         <div className={styles.reportingMetric}><dt>Reporting today</dt><dd>{complete ? reporting : "—"}</dd></div>
-        <div className={styles.noDataMetric}><dt>No data today</dt><dd>{complete ? noData : "—"}</dd></div>
+        <div><dt>No data today</dt><dd>{complete ? noData : "—"}</dd></div>
         <div className={styles.unavailableMetric}><dt>Feed unavailable or unlinked</dt><dd>{complete ? unavailable : "—"}</dd></div>
       </dl>
 
       <div className="network-layout">
-        <section ref={mapPanelRef} id="map-section" className="monitoring-surface network-map" aria-labelledby="monitoring-map-title">
+        <section ref={mapPanelRef} id="map-section" className={`monitoring-surface network-map ${styles.mapPanel}`} aria-labelledby="monitoring-map-title">
           <div className={`network-panel-heading ${styles.mapHeading}`}>
             <h2 id="monitoring-map-title">Station map</h2>
             <select
@@ -329,7 +330,7 @@ export default function MapSelector({ onSelect, onOpenDetails, summaries, connec
           </div>
         </section>
 
-        <section id="network-stations-panel" className="monitoring-surface network-stations" aria-labelledby="network-stations-title">
+        <section id="network-stations-panel" className={`monitoring-surface network-stations ${styles.stationsPanel}`} aria-labelledby="network-stations-title">
           <div className="network-panel-heading">
             <h2 ref={briefHeaderRef} id="network-stations-title" tabIndex={-1}>
               {selectedStation ? "Station brief" : "Monitoring stations"}
