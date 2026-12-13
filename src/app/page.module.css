@@ -173,3 +173,34 @@
 
 .networkWorkspace :global(.network-map) { scroll-margin-top: 72px; }
 
+.noticeDisclosure { position: relative; min-width: 0; }
+.noticeDisclosure > button { max-width: 100%; }
+
+.noticePanel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(320px, calc(100vw - 28px));
+  max-height: 75dvh;
+  overflow-y: auto;
+  border: 1px solid var(--river-line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--river-ink);
+  box-shadow: 0 8px 24px rgb(22 54 81 / 14%);
+  font-size: .8rem;
+}
+
+.noticePanel h2, .noticePanel p { padding: 10px 12px; }
+.noticePanel h2 { font-weight: 700; }
+.noticePanel button {
+  display: block;
+  width: 100%;
+  border-top: 1px solid var(--river-line);
+  padding: 8px 12px;
+  text-align: left;
+}
+.noticePanel button:hover { background: #edf5fc; }
+.noticePanel li span { display: block; color: var(--river-text); }
+.allAlerts { color: var(--river-accent); font-weight: 650; }
+

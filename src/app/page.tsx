@@ -39,6 +39,7 @@ export default function Page() {
   const [alertStation, setAlertStation] = useState("all");
   const [alertType, setAlertType] = useState("all");
   const [noticeIndex, setNoticeIndex] = useState(0);
+  const [noticesOpen, setNoticesOpen] = useState(false);
   const [showBackToTop, setShowBackToTop] = useState(false);
   const network = useStationNetwork();
 
@@ -58,7 +59,14 @@ export default function Page() {
   function navigate(next: PageView) {
     setView(next);
     setMenuExpanded(false);
+    setNoticesOpen(false);
     window.scrollTo(0, 0);
+  }
+
+  function openAlerts(stationName = "all", type = "all") {
+    setAlertStation(stationName);
+    setAlertType(type);
+    navigate("alerts");
   }
 
   function selectStation(next: MonitoringStation) {
@@ -107,12 +115,12 @@ export default function Page() {
   const featuredNotice = orderedNotices.length ? orderedNotices[noticeIndex % orderedNotices.length] : undefined;
 
   useEffect(() => {
-    if (notices.length < 2) return;
+    if (notices.length < 2 || noticesOpen) return;
     const timer = window.setInterval(() => {
       setNoticeIndex((index) => (index + 1) % notices.length);
     }, 6000);
     return () => window.clearInterval(timer);
-  }, [notices.length]);
+  }, [notices.length, noticesOpen]);
 
   return (
     <div className="monitoring-page">
@@ -121,23 +129,52 @@ export default function Page() {
           <button type="button" onClick={() => navigate("dashboard")} aria-label="iSENS-Air dashboard">
             <MonitoringBrand />
           </button>
-          <button
-            type="button"
-            className={styles.topNotice}
-            data-notice={Boolean(featuredNotice)}
-            onClick={() => {
-              setAlertStation("all");
-              setAlertType("all");
-              navigate("alerts");
+          <div
+            className={styles.noticeDisclosure}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setNoticesOpen(false);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && noticesOpen) {
+                setNoticesOpen(false);
+                event.currentTarget.querySelector("button")?.focus();
+              }
             }}
           >
-            <NavigationIcon name="alerts" />
-            <span className={styles.noticeText}>
-              {featuredNotice ? `${featuredNotice.entry.label} · ${featuredNotice.message}` :
-                Object.keys(network.summaries).length < monitoringStations.length ? "Checking station status…" : "No current alerts"}
-            </span>
-            {notices.length > 0 && <span className={styles.noticeCount} aria-label={`${notices.length} alerts`}>{notices.length}</span>}
-          </button>
+            <button
+              type="button"
+              className={styles.topNotice}
+              data-notice={Boolean(featuredNotice)}
+              aria-expanded={noticesOpen}
+              aria-controls="navbar-alerts"
+              onClick={() => setNoticesOpen(!noticesOpen)}
+            >
+              <NavigationIcon name="alerts" />
+              <span className={styles.noticeText}>
+                {featuredNotice ? `${featuredNotice.entry.label} · ${featuredNotice.message}` :
+                  Object.keys(network.summaries).length < monitoringStations.length ? "Checking station status…" : "No current alerts"}
+              </span>
+              {notices.length > 0 && <span className={styles.noticeCount} aria-label={`${notices.length} alerts`}>{notices.length}</span>}
+            </button>
+            <section id="navbar-alerts" className={styles.noticePanel} aria-label="Station notifications" hidden={!noticesOpen}>
+              <h2>Notifications</h2>
+              {orderedNotices.length ? (
+                <ul>
+                  {orderedNotices.map(({ entry, type, message }) => (
+                    <li key={entry.name}>
+                      <button type="button" onClick={() => openAlerts(entry.name, type)}>
+                        <strong>{entry.label}</strong>
+                        <span>{message}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p>{Object.keys(network.summaries).length < monitoringStations.length ? "Checking station status…" : "No current alerts."}</p>}
+              <button type="button" className={styles.allAlerts} onClick={() => openAlerts()}>
+                View all alerts <span aria-hidden="true">→</span>
+              </button>
+            </section>
+          </div>
         </div>
       </header>
       <div className={`monitoring-frame workspace-layout${showDashboard ? ` ${styles.dashboardLayout}` : ""}`}>
