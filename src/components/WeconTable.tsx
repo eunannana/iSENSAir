@@ -249,7 +249,31 @@ const CLASS_DISPLAY: Record<
   },
 };
 
+const reportTrialLimit = 3;
+const reportAccessKey = "isens-air-report-access-demo";
+type ReportAccess = { openedReports: string[]; upgraded: boolean };
+const freeReportAccess: ReportAccess = { openedReports: [], upgraded: false };
+
+function readReportAccess(): ReportAccess | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(reportAccessKey) ?? "null");
+    if (!saved) return freeReportAccess;
+    return {
+      openedReports: Array.isArray(saved.openedReports)
+        ? saved.openedReports.filter((key: unknown) => typeof key === "string")
+        : [],
+      upgraded: saved.upgraded === true,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export default function WeconTable({ initialArea, stationLabel = initialArea, view }: Props) {
+  const [reportAccess, setReportAccess] = useState(freeReportAccess);
+  useEffect(() => {
+    if (view === "reports") setReportAccess(readReportAccess() ?? freeReportAccess);
+  }, [view]);
   const area = initialArea;
 
   const [data, setData] = useState<RowData[]>([]);
@@ -1647,7 +1671,32 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
       .slice(0, 72);
   }, [sortedData, view]);
 
+  const reportKey = JSON.stringify([initialArea, start, end]);
+  const previewsLeft = Math.max(0, reportTrialLimit - reportAccess.openedReports.length);
+  const hasReportData = reportReady && representativeHistoricalRows.length > 0;
+  const canViewReport = hasReportData && (reportAccess.upgraded || reportAccess.openedReports.includes(reportKey));
+
+  function saveReportAccess(next: ReportAccess) {
+    setReportAccess(next);
+    try {
+      localStorage.setItem(reportAccessKey, JSON.stringify(next));
+    } catch {
+      // The prototype still works in the current view if storage is disabled.
+    }
+  }
+
+  function openReportPreview() {
+    if (!hasReportData) return;
+    const current = readReportAccess() ?? reportAccess;
+    if (current.upgraded || current.openedReports.includes(reportKey) || current.openedReports.length >= reportTrialLimit) {
+      setReportAccess(current);
+      return;
+    }
+    saveReportAccess({ ...current, openedReports: [...current.openedReports, reportKey] });
+  }
+
   const handleExportPDF = () => {
+    if (view === "reports" && !canViewReport) return;
     const pdf = new jsPDF("p", "mm", "a4");
     const pageWidth = pdf.internal.pageSize.getWidth();
 
@@ -2679,7 +2728,7 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
                   {(!view || view === "reports") && (
                     <button
                       onClick={handleExportPDF}
-                      disabled={view === "reports" && !reportReady}
+                      disabled={view === "reports" && !canViewReport}
                       className="river-action h-[38px] rounded-lg px-4 py-2 text-sm"
                     >
                       {view === "reports" ? "Generate full PDF" : "Export PDF"}
@@ -2690,9 +2739,14 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
 
               {view === "reports" && (
                 <section className="mb-4 border-t border-slate-200 pt-4">
-                  <h3 className="river-label font-semibold">Report preview</h3>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="river-label font-semibold">Report preview</h3>
+                    <p className="river-tint river-label rounded-md px-2 py-1 text-xs font-semibold" aria-live="polite">
+                      {reportAccess.upgraded ? "Pro demo · Unlimited previews" : `Free demo · ${previewsLeft} of ${reportTrialLimit} previews left`}
+                    </p>
+                  </div>
                   <p className="mt-1 text-sm text-gray-600">{stationLabel} · {reportRange}</p>
-                  {reportReady ? (
+                  {canViewReport ? (
                     <div className="mt-4 space-y-4 text-sm">
                       <dl className="river-tint grid gap-3 rounded-md p-3 sm:grid-cols-3">
                         <div><dt className="text-gray-600">Daily samples</dt><dd className="font-semibold">{dailySampleCount}</dd></div>
@@ -2751,7 +2805,30 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
                         </div>
                       )}
                     </div>
-                  ) : <p className="mt-2 text-sm text-gray-600">Load the selected date range to see the report preview.</p>}
+                  ) : hasReportData && previewsLeft === 0 ? (
+                    <div className="river-tint mt-3 rounded-lg border border-(--river-line) p-4">
+                      <h4 className="river-label font-semibold">Free preview limit reached</h4>
+                      <p className="mt-1 text-sm text-gray-600">Try Pro to open new reports and download their PDFs. Previously opened reports remain available.</p>
+                      <button type="button" className="river-action mt-3 rounded-lg px-3 py-2 text-sm font-semibold" onClick={() => saveReportAccess({ ...(readReportAccess() ?? reportAccess), upgraded: true })}>
+                        Simulate upgrade to Pro
+                      </button>
+                      <p className="mt-2 text-xs text-gray-600">Prototype only. No payment is collected.</p>
+                    </div>
+                  ) : hasReportData ? (
+                    <div className="mt-3">
+                      <p className="text-sm text-gray-600">Opening this station and date range uses one free preview. Reopening it is free.</p>
+                      <button type="button" className="river-action mt-2 rounded-lg px-3 py-2 text-sm font-semibold" onClick={openReportPreview}>
+                        Open report preview
+                      </button>
+                    </div>
+                  ) : !reportReady && (
+                    <p className="mt-2 text-sm text-gray-600">Load the selected date range to see the report preview.</p>
+                  )}
+                  {(reportAccess.upgraded || previewsLeft < reportTrialLimit) && (
+                    <button type="button" className="river-label mt-3 text-xs underline" onClick={() => saveReportAccess(freeReportAccess)}>
+                      Reset demo access
+                    </button>
+                  )}
                 </section>
               )}
 

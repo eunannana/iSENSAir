@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import MonitoringHeader, { MonitoringBrand } from "@/components/MonitoringHeader";
 import NavigationIcon from "@/components/NavigationIcon";
 import AboutProject from "@/components/AboutProject";
+import UserManual from "@/components/UserManual";
 import { useAppearance } from "@/components/AppearanceProvider";
 import WeconTable, { type StationView } from "@/components/WeconTable";
 import { monitoringStations, type MonitoringStation } from "@/lib/monitoringStations";
@@ -27,6 +27,7 @@ const titles = {
   alerts: "Alerts",
   reports: "Reports",
   settings: "Settings",
+  manual: "User Manual",
 };
 
 type PageView = keyof typeof titles;
@@ -51,7 +52,8 @@ export default function Page() {
   const network = useStationNetwork();
 
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("view") === "about") setView("about");
+    const linkedView = new URLSearchParams(window.location.search).get("view");
+    if (linkedView === "about" || linkedView === "manual") setView(linkedView);
     const stored = localStorage.getItem(defaultStationKey);
     const preferred = monitoringStations.find((entry) => entry.name === stored);
     if (preferred) {
@@ -72,7 +74,7 @@ export default function Page() {
   }, []);
 
   function navigate(next: PageView) {
-    if (next !== "about" && new URLSearchParams(window.location.search).get("view") === "about") {
+    if (new URLSearchParams(window.location.search).has("view")) {
       window.history.replaceState(null, "", "/");
     }
     setView(next);
@@ -273,10 +275,7 @@ export default function Page() {
 
             <div className="workspace-help">
               {menuItem("about")}
-              <Link href="/docs/user-manual" aria-label="User Manual" data-menu-label="User Manual">
-                <NavigationIcon name="manual" />
-                <span className={styles.navLabel}>User Manual</span>
-              </Link>
+              {menuItem("manual")}
             </div>
           </nav>
         </aside>
@@ -288,6 +287,7 @@ export default function Page() {
 
         <div className={showDashboard ? `workspace-content ${styles.networkWorkspace}` : `workspace-content ${styles.sectionContent}`} data-view={view}>
           {view === "about" && <AboutProject />}
+          {view === "manual" && <UserManual />}
           {showDashboard && (
             <MapSelector
               key={dashboardReset}

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { forwardRef, useMemo, useState } from "react";
+import React, { forwardRef, useEffect, useMemo, useRef, useState } from "react";
 import HTMLFlipBook from "react-pageflip";
 import Image from "next/image";
 
@@ -23,6 +23,7 @@ const FlipPage = forwardRef<HTMLDivElement, FlipPageProps>(
             src={src}
             alt={alt}
             fill
+            unoptimized
             className="object-contain"
             sizes="(max-width: 768px) 100vw, 50vw"
             priority={false}
@@ -43,37 +44,49 @@ export default function UserManualFlipbook({
   totalPages,
 }: UserManualFlipbookProps) {
   const [currentPage, setCurrentPage] = useState(1);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      const fitWidth = Math.floor(height * 595 / 842);
+      const pageWidth = Math.min(fitWidth, Math.floor(width >= 540 ? width / 2 : width));
+      setSize({ width: pageWidth, height: Math.floor(pageWidth * 842 / 595) });
+    });
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, []);
 
   const pages = useMemo(() => {
     return Array.from({ length: totalPages }, (_, i) => ({
       pageNumber: i + 1,
-      src: `/manual-pages/page-${i + 1}.jpg`,
+      src: `/manual-v2-pages/page-${i + 1}.jpg?v=6`,
       alt: `Manual page ${i + 1}`,
     }));
   }, [totalPages]);
 
   return (
-    <div className="flex w-full flex-col items-center">
-      <div className="mb-4 text-sm text-gray-500">
+    <div className="flex h-full min-h-0 w-full flex-col items-center bg-gray-50 px-2 pb-2">
+      <div className="shrink-0 py-1 text-xs text-gray-600">
         Page {currentPage} of {totalPages}
       </div>
 
-      <div className="w-full overflow-x-auto rounded-2xl border border-gray-200 bg-gray-50 p-4 shadow-inner">
-        <div className="mx-auto flex justify-center">
+      <div ref={stageRef} className="flex w-full min-h-0 flex-1 items-center justify-center overflow-hidden">
+        {size.width > 0 && (
           <FlipBook
-            width={380}
-            height={540}
-            size="stretch"
-            minWidth={250}
-            maxWidth={420}
-            minHeight={360}
-            maxHeight={620}
+            key={`${size.width}x${size.height}`}
+            width={size.width}
+            height={size.height}
+            size="fixed"
             showCover={true}
             mobileScrollSupport={true}
             drawShadow={true}
             flippingTime={700}
             usePortrait={true}
-            startPage={0}
+            startPage={currentPage - 1}
             onFlip={(e: any) => setCurrentPage(e.data + 1)}
           >
             {pages.map((page) => (
@@ -84,12 +97,8 @@ export default function UserManualFlipbook({
               />
             ))}
           </FlipBook>
-        </div>
+        )}
       </div>
-
-      <p className="mt-4 text-center text-sm text-gray-500">
-        Flip the pages to browse the manual interactively.
-      </p>
     </div>
   );
 }

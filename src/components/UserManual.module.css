@@ -1,0 +1,21 @@
+.manual {
+  display: flex;
+  flex-direction: column;
+  height: calc(var(--workspace-panel-height, 100dvh - 72px) - var(--workspace-top));
+  min-height: 240px;
+  overflow: hidden;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  background: var(--section-tint);
+  border-bottom: 1px solid var(--river-line);
+}
+
+.toolbar h1 { margin-inline-end: auto; font-size: 1.1rem; font-weight: 700; }
+.viewer { flex: 1; min-height: 0; }
+.pdf { display: block; width: 100%; height: 100%; border: 0; }
