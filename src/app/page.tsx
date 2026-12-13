@@ -37,6 +37,9 @@ export default function Page() {
   const [view, setView] = useState<PageView>("dashboard");
   const [station, setStation] = useState<MonitoringStation>(monitoringStations[1]);
   const [menuExpanded, setMenuExpanded] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [menuTooltip, setMenuTooltip] = useState<{ label: string; top: number; left: number } | null>(null);
+  const [dashboardReset, setDashboardReset] = useState(0);
   const [preferredStation, setPreferredStation] = useState<string>(monitoringStations[1].name);
   const [alertStation, setAlertStation] = useState("all");
   const [alertType, setAlertType] = useState("all");
@@ -54,9 +57,16 @@ export default function Page() {
       setStation(preferred);
     }
 
-    const update = () => setShowBackToTop(window.scrollY > 300);
+    const update = () => {
+      setShowBackToTop(window.scrollY > 300);
+      setMenuTooltip(null);
+    };
     window.addEventListener("scroll", update, { passive: true });
-    return () => window.removeEventListener("scroll", update);
+    window.addEventListener("resize", update);
+    return () => {
+      window.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
   }, []);
 
   function navigate(next: PageView) {
@@ -64,7 +74,9 @@ export default function Page() {
       window.history.replaceState(null, "", "/");
     }
     setView(next);
+    if (next === "dashboard") setDashboardReset((value) => value + 1);
     setMenuExpanded(false);
+    setMenuTooltip(null);
     setNoticesOpen(false);
     window.scrollTo(0, 0);
   }
@@ -80,15 +92,30 @@ export default function Page() {
     navigate("readings");
   }
 
+  function showMenuTooltip(target: EventTarget) {
+    if (!sidebarCollapsed || !(target instanceof Element)) return;
+    const item = target.closest<HTMLElement>("[data-menu-label]");
+    const label = item?.dataset.menuLabel;
+    if (!item || !label) {
+      setMenuTooltip(null);
+      return;
+    }
+    const menu = item.closest("nav")?.parentElement;
+    const bounds = item.getBoundingClientRect();
+    setMenuTooltip({ label, top: bounds.top + bounds.height / 2, left: (menu?.getBoundingClientRect().right ?? bounds.right) + 8 });
+  }
+
   function menuItem(target: PageView) {
     return (
       <button
         type="button"
         onClick={() => navigate(target)}
         aria-current={target === view ? "page" : undefined}
+        aria-label={titles[target]}
+        data-menu-label={titles[target]}
       >
         <NavigationIcon name={target} />
-        {titles[target]}
+        <span className={styles.navLabel}>{titles[target]}</span>
       </button>
     );
   }
@@ -129,7 +156,7 @@ export default function Page() {
   }, [notices.length, noticesOpen]);
 
   return (
-    <div className={`monitoring-page ${styles.workspace}`}>
+    <div className={`monitoring-page ${styles.workspace}`} data-sidebar-collapsed={sidebarCollapsed}>
       <header className={styles.topBar}>
         <div className={`monitoring-frame ${styles.topBarInner}`}>
           <button type="button" onClick={() => navigate("dashboard")} aria-label="iSENS-Air dashboard">
@@ -185,7 +212,25 @@ export default function Page() {
       </header>
       <div className={`monitoring-frame workspace-layout${showDashboard ? ` ${styles.dashboardLayout}` : ""}`}>
         {showDashboard && <MonitoringHeader className={styles.dashboardHeading} />}
-        <aside className={`workspace-sidebar ${styles.sidebar}`}>
+        <aside className={`workspace-sidebar ${styles.sidebar}`} onScroll={() => setMenuTooltip(null)}>
+          <button
+            type="button"
+            className={styles.sidebarToggle}
+            aria-controls="workspace-menu"
+            aria-expanded={!sidebarCollapsed}
+            aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            onClick={() => {
+              setMenuTooltip(null);
+              setSidebarCollapsed((collapsed) => !collapsed);
+            }}
+          >
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="4" width="18" height="16" rx="2" />
+              <path d="M9 4v16" />
+              <path d={sidebarCollapsed ? "m13 9 3 3-3 3" : "m16 9-3 3 3 3"} />
+            </svg>
+          </button>
           <button
             className="workspace-menu-toggle"
             type="button"
@@ -200,6 +245,13 @@ export default function Page() {
             className="workspace-nav"
             data-expanded={menuExpanded}
             aria-label="Dashboard navigation"
+            onPointerOver={(event) => showMenuTooltip(event.target)}
+            onPointerLeave={() => setMenuTooltip(null)}
+            onFocus={(event) => showMenuTooltip(event.target)}
+            onBlur={() => setMenuTooltip(null)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setMenuTooltip(null);
+            }}
           >
             <p>Monitoring</p>
             {menuItem("dashboard")}
@@ -219,15 +271,24 @@ export default function Page() {
 
             <div className="workspace-help">
               {menuItem("about")}
-              <Link href="/docs/user-manual"><NavigationIcon name="manual" /> User Manual</Link>
+              <Link href="/docs/user-manual" aria-label="User Manual" data-menu-label="User Manual">
+                <NavigationIcon name="manual" />
+                <span className={styles.navLabel}>User Manual</span>
+              </Link>
             </div>
           </nav>
         </aside>
+        {menuTooltip && (
+          <span className={styles.menuTooltip} style={{ top: menuTooltip.top, left: menuTooltip.left }} aria-hidden="true">
+            {menuTooltip.label}
+          </span>
+        )}
 
         <div className={showDashboard ? `workspace-content ${styles.networkWorkspace}` : "workspace-content"}>
           {view === "about" && <AboutProject />}
           {showDashboard && (
             <MapSelector
+              key={dashboardReset}
               onSelect={setStation}
               onOpenDetails={selectStation}
               summaries={network.summaries}

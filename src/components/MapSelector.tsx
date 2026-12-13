@@ -240,7 +240,6 @@ function StationMap({ onSelect, summaries, selectedStation, onResetSelection }: 
 
 export default function MapSelector({ onSelect, onOpenDetails, summaries, connection, onRefresh }: Props) {
   const [selectedStation, setSelectedStation] = useState<MonitoringStation | null>(null);
-  const pickerRef = useRef<HTMLSelectElement>(null);
   const mapPanelRef = useRef<HTMLElement>(null);
   const briefHeaderRef = useRef<HTMLHeadingElement>(null);
   const focusBriefRef = useRef(false);
@@ -249,6 +248,12 @@ export default function MapSelector({ onSelect, onOpenDetails, summaries, connec
   const noData = statuses.filter((summary) => summary.status === "no-data").length;
   const unavailable = statuses.filter((summary) => summary.status === "unavailable" || summary.status === "unlinked").length;
   const complete = statuses.length === monitoringStations.length;
+  const mapStatus = selectedStation
+    ? summaries[selectedStation.name]?.status ?? "checking"
+    : connection;
+  const mapStatusLabel = mapStatus === "checking" ? "Checking station status"
+    : mapStatus === "connected" ? "Station network connected"
+    : stationStatusLabels[mapStatus];
 
   useEffect(() => {
     if (selectedStation && focusBriefRef.current) {
@@ -268,9 +273,9 @@ export default function MapSelector({ onSelect, onOpenDetails, summaries, connec
   return (
     <>
       <dl className={`workspace-metrics ${styles.metrics}`} aria-label="Station network summary">
-        <div><dt>Total stations</dt><dd>{monitoringStations.length}</dd></div>
+        <div className={styles.totalMetric}><dt>Total stations</dt><dd>{monitoringStations.length}</dd></div>
         <div className={styles.reportingMetric}><dt>Reporting today</dt><dd>{complete ? reporting : "—"}</dd></div>
-        <div><dt>No data today</dt><dd>{complete ? noData : "—"}</dd></div>
+        <div className={styles.noDataMetric}><dt>No data today</dt><dd>{complete ? noData : "—"}</dd></div>
         <div className={styles.unavailableMetric}><dt>Feed unavailable or unlinked</dt><dd>{complete ? unavailable : "—"}</dd></div>
       </dl>
 
@@ -278,23 +283,13 @@ export default function MapSelector({ onSelect, onOpenDetails, summaries, connec
         <section ref={mapPanelRef} id="map-section" className={`monitoring-surface network-map ${styles.mapPanel}`} aria-labelledby="monitoring-map-title">
           <div className={`network-panel-heading ${styles.mapHeading}`}>
             <h2 id="monitoring-map-title">Station map</h2>
-            <select
-              ref={pickerRef}
-              className={styles.stationPicker}
-              aria-label="Choose a monitoring station"
-              aria-controls="station-map-canvas network-stations-panel"
-              value={selectedStation?.name ?? ""}
-              onChange={(event) => {
-                const station = monitoringStations.find((item) => item.name === event.target.value);
-                if (station) showStation(station);
-                else setSelectedStation(null);
-              }}
-            >
-              <option value="">All stations</option>
-              {monitoringStations.map((station) => (
-                <option key={station.name} value={station.name}>{station.label}</option>
-              ))}
-            </select>
+            <div className={styles.mapSelection} aria-live="polite">
+              <span className={styles.liveView} data-status={mapStatus} title={mapStatusLabel}>
+                <span aria-hidden="true" />
+                Live view<span className="sr-only"> · {mapStatusLabel}</span>
+              </span>
+              <strong>{selectedStation?.label ?? "All stations"}</strong>
+            </div>
           </div>
           <StationMap
             onSelect={showStation}
@@ -342,7 +337,7 @@ export default function MapSelector({ onSelect, onOpenDetails, summaries, connec
                 aria-label="Back to all stations"
                 onClick={() => {
                   setSelectedStation(null);
-                  pickerRef.current?.focus({ preventScroll: true });
+                  briefHeaderRef.current?.focus({ preventScroll: true });
                 }}
               >
                 <span aria-hidden="true">←</span> All stations

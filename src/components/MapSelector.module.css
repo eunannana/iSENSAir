@@ -2,13 +2,16 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   margin-bottom: 16px;
-  border-block: 1px solid var(--river-line);
+  border: 1px solid var(--river-line);
+  border-radius: 8px;
   background: #fff;
   overflow: hidden;
 }
 
-.reportingMetric dd { color: #256958; }
-.unavailableMetric dd { color: #8a581f; }
+.totalMetric { background: #daedfc; color: #225980; }
+.reportingMetric { background: #d6f1e8; color: #256958; }
+.noDataMetric { background: #e8eaf9; color: #475a73; }
+.unavailableMetric { background: #ffebce; color: #8a581f; }
 
 .metrics div {
   display: grid;
@@ -55,22 +58,43 @@
   border-radius: 5px;
 }
 
-.stationPicker {
-  max-width: 100%;
-  margin-left: auto;
+.mapSelection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-inline-start: auto;
   min-height: 36px;
-  padding-inline: 8px;
-  border: 1px solid var(--river-line);
-  border-radius: 6px;
-  background: #fff;
   color: var(--river-ink);
   font-size: .8rem;
-  font-weight: 600;
 }
 
-.stationPicker:focus-visible {
-  outline: 2px solid var(--river-accent);
-  outline-offset: 2px;
+.liveView {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: #eef2f5;
+  color: #536278;
+  font-size: .72rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.liveView > span:first-child { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.liveView:is([data-status="connected"], [data-status="reporting"]) { color: #256958; background: #e2f5ed; }
+.liveView[data-status="checking"] { color: #225980; background: #e8f3fc; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .liveView:is([data-status="connected"], [data-status="reporting"]) > span:first-child {
+    animation: liveViewPulse 1.8s ease-in-out infinite;
+  }
+}
+
+@keyframes liveViewPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .35; }
 }
 
 .backToStations {
