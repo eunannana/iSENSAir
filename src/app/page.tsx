@@ -358,7 +358,19 @@ export default function Page() {
                       <option value="Water quality">Water quality</option>
                     </select>
                   </label>
-                  <button className="workspace-secondary" onClick={network.refresh} disabled={network.connection === "checking"}>Refresh notices</button>
+                  <button
+                    type="button"
+                    className={`workspace-secondary ${styles.alertRefresh}`}
+                    onClick={network.refresh}
+                    disabled={network.connection === "checking"}
+                    aria-label="Refresh station status"
+                    title="Refresh station status"
+                  >
+                    <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M20 4v6h-6" />
+                      <path d="M20 10a8 8 0 1 0-.5 5" />
+                    </svg>
+                  </button>
                 </div>
                 <div className="workspace-notices" aria-live="polite">
                   {Object.keys(network.summaries).length < monitoringStations.length && (

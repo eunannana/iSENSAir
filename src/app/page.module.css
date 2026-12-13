@@ -131,6 +131,13 @@
 }
 .appearanceChoices input { accent-color: var(--section-accent); }
 
+.alertRefresh:global(.workspace-secondary) {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  padding: 0;
+}
+
 @media (min-width: 901px) {
   :global(body):has(.workspace) {
     --workspace-sidebar-width: 184px;
