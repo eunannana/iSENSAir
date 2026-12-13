@@ -18,8 +18,17 @@ type Props = {
 
 const stationBounds = monitoringStations.map(({ lat, lng }): L.LatLngTuple => [lat, lng]);
 
-function fitMapToStations(map: L.Map) {
-  map.fitBounds(stationBounds, { padding: [52, 46], maxZoom: 12, animate: false });
+function allowsMapMotion() {
+  return !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function fitMapToStations(map: L.Map, animate = false) {
+  const options: L.FitBoundsOptions = { padding: [52, 46], maxZoom: 12 };
+  if (animate && allowsMapMotion()) {
+    map.stop().flyToBounds(stationBounds, { ...options, duration: 0.9 });
+  } else {
+    map.stop().fitBounds(stationBounds, { ...options, animate: false });
+  }
 }
 
 function getMarkerColor(riskLevel?: string, isActive = true): string {
@@ -90,14 +99,16 @@ function createPinIcon(station: MonitoringStation, color: string, isActive = tru
 
 type StationMapProps = Pick<Props, "onSelect" | "summaries"> & {
   selectedStation: MonitoringStation | null;
+  highlightedStation: string | null;
   onResetSelection: () => void;
 };
 
-function StationMap({ onSelect, summaries, selectedStation, onResetSelection }: StationMapProps) {
+function StationMap({ onSelect, summaries, selectedStation, highlightedStation, onResetSelection }: StationMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markersRef = useRef(new Map<string, L.Marker>());
   const selectRef = useRef(onSelect);
+  const previousSelection = useRef<MonitoringStation | null>(null);
 
   useEffect(() => {
     selectRef.current = onSelect;
@@ -174,11 +185,34 @@ function StationMap({ onSelect, summaries, selectedStation, onResetSelection }: 
       marker.getElement()?.setAttribute("aria-pressed", String(selected));
     }
 
-    if (selectedStation) {
-      map.setView([selectedStation.lat, selectedStation.lng], 12, { animate: false });
-    } else {
-      fitMapToStations(map);
+    if (previousSelection.current === selectedStation) return;
+    previousSelection.current = selectedStation;
+
+    if (!selectedStation) {
+      fitMapToStations(map, true);
+      return;
     }
+
+    const position: L.LatLngTuple = [selectedStation.lat, selectedStation.lng];
+    map.stop();
+    if (!allowsMapMotion()) {
+      map.setView(position, 12, { animate: false });
+      return;
+    }
+
+    const selectedMarker = markersRef.current.get(selectedStation.name);
+    const pulseOnArrival = () => {
+      if (map.getZoom() !== 12 || !map.getCenter().equals(L.latLng(position), 0.0005)) return;
+      map.off("moveend", pulseOnArrival);
+      selectedMarker?.getElement()?.classList.add(styles.pinPulse);
+    };
+
+    map.on("moveend", pulseOnArrival);
+    map.flyTo(position, 12, { duration: 0.9 });
+    return () => {
+      map.off("moveend", pulseOnArrival);
+      selectedMarker?.getElement()?.classList.remove(styles.pinPulse);
+    };
   }, [selectedStation]);
 
   useEffect(() => {
@@ -220,6 +254,12 @@ function StationMap({ onSelect, summaries, selectedStation, onResetSelection }: 
     }
   }, [summaries]);
 
+  useEffect(() => {
+    for (const [name, marker] of markersRef.current) {
+      marker.getElement()?.classList.toggle(styles.previewPin, name === highlightedStation);
+    }
+  }, [highlightedStation, summaries]);
+
   return (
     <div className="network-map-frame relative isolate">
       <div id="station-map-canvas" ref={containerRef} className={`network-map-canvas ${styles.mapCanvas}`} role="group" aria-label="Monitoring station map" />
@@ -229,7 +269,7 @@ function StationMap({ onSelect, summaries, selectedStation, onResetSelection }: 
         aria-controls="station-map-canvas"
         onClick={() => {
           if (selectedStation) onResetSelection();
-          else if (mapRef.current) fitMapToStations(mapRef.current);
+          else if (mapRef.current) fitMapToStations(mapRef.current, true);
         }}
       >
         Reset map view
@@ -240,6 +280,7 @@ function StationMap({ onSelect, summaries, selectedStation, onResetSelection }: 
 
 export default function MapSelector({ onSelect, onOpenDetails, summaries, connection, onRefresh }: Props) {
   const [selectedStation, setSelectedStation] = useState<MonitoringStation | null>(null);
+  const [highlightedStation, setHighlightedStation] = useState<string | null>(null);
   const mapPanelRef = useRef<HTMLElement>(null);
   const briefHeaderRef = useRef<HTMLHeadingElement>(null);
   const focusBriefRef = useRef(false);
@@ -263,6 +304,7 @@ export default function MapSelector({ onSelect, onOpenDetails, summaries, connec
   }, [selectedStation]);
 
   function showStation(station: MonitoringStation) {
+    setHighlightedStation(null);
     setSelectedStation(station);
     onSelect(station);
     if (window.matchMedia("(max-width: 640px)").matches) {
@@ -274,9 +316,9 @@ export default function MapSelector({ onSelect, onOpenDetails, summaries, connec
     <>
       <dl className={`workspace-metrics ${styles.metrics}`} aria-label="Station network summary">
         <div className={styles.totalMetric}><dt>Total stations</dt><dd>{monitoringStations.length}</dd></div>
-        <div className={styles.reportingMetric}><dt>Reporting today</dt><dd>{complete ? reporting : "—"}</dd></div>
-        <div className={styles.noDataMetric}><dt>No data today</dt><dd>{complete ? noData : "—"}</dd></div>
-        <div className={styles.unavailableMetric}><dt>Feed unavailable or unlinked</dt><dd>{complete ? unavailable : "—"}</dd></div>
+        <div className={styles.reportingMetric}><dt>Reporting today</dt><dd key={complete ? reporting : "pending"}>{complete ? reporting : "—"}</dd></div>
+        <div className={styles.noDataMetric}><dt>No data today</dt><dd key={complete ? noData : "pending"}>{complete ? noData : "—"}</dd></div>
+        <div className={styles.unavailableMetric}><dt>Feed unavailable or unlinked</dt><dd key={complete ? unavailable : "pending"}>{complete ? unavailable : "—"}</dd></div>
       </dl>
 
       <div className="network-layout">
@@ -288,13 +330,14 @@ export default function MapSelector({ onSelect, onOpenDetails, summaries, connec
                 <span aria-hidden="true" />
                 Live view<span className="sr-only"> · {mapStatusLabel}</span>
               </span>
-              <strong>{selectedStation?.label ?? "All stations"}</strong>
+              <strong key={selectedStation?.name ?? "all"}>{selectedStation?.label ?? "All stations"}</strong>
             </div>
           </div>
           <StationMap
             onSelect={showStation}
             summaries={summaries}
             selectedStation={selectedStation}
+            highlightedStation={highlightedStation}
             onResetSelection={() => setSelectedStation(null)}
           />
           <div className="network-legend">
@@ -357,6 +400,7 @@ export default function MapSelector({ onSelect, onOpenDetails, summaries, connec
           </div>
           {selectedStation ? (
             <StationBrief
+              key={selectedStation.name}
               station={selectedStation}
               summary={summaries[selectedStation.name]}
               onOpenDetails={() => onOpenDetails(selectedStation)}
@@ -376,6 +420,10 @@ export default function MapSelector({ onSelect, onOpenDetails, summaries, connec
                     <li key={location.name}>
                       <button
                         className="network-station"
+                        onPointerEnter={() => setHighlightedStation(location.name)}
+                        onPointerLeave={() => setHighlightedStation(null)}
+                        onFocus={() => setHighlightedStation(location.name)}
+                        onBlur={() => setHighlightedStation(null)}
                         onClick={() => {
                           focusBriefRef.current = true;
                           showStation(location);

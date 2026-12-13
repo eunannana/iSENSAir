@@ -50,6 +50,108 @@
 .sidebar :global(button[aria-current="page"]) [data-nav-icon] { color: #d0eee4; }
 .sidebarToggle, .menuTooltip { display: none; }
 
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar [data-nav-icon] {
+    transform-origin: center;
+    transition: filter 180ms ease;
+  }
+
+  .sidebar :global(.workspace-nav) button:is(:hover, :focus-visible) [data-nav-icon] {
+    filter: drop-shadow(0 0 2px currentColor);
+  }
+
+  .sidebar button:is(:hover, :focus-visible) [data-nav-icon="dashboard"] path {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: navIconTile 310ms ease-out both;
+  }
+  .sidebar button:is(:hover, :focus-visible) [data-nav-icon="dashboard"] path:nth-child(2) { animation-delay: 40ms; }
+  .sidebar button:is(:hover, :focus-visible) [data-nav-icon="dashboard"] path:nth-child(3) { animation-delay: 80ms; }
+  .sidebar button:is(:hover, :focus-visible) [data-nav-icon="dashboard"] path:nth-child(4) { animation-delay: 120ms; }
+  .sidebar button:is(:hover, :focus-visible) [data-nav-icon="readings"] { animation: navIconPulse 420ms ease-out; }
+  .sidebar button:is(:hover, :focus-visible) [data-nav-icon="alerts"] { animation: navIconBell 420ms ease-out; }
+  .sidebar button:is(:hover, :focus-visible) [data-nav-icon="ai"] { animation: navIconSpark 420ms ease-out; }
+
+  .sidebar button:is(:hover, :focus-visible) [data-nav-icon="trends"] path:last-child,
+  .sidebar button:is(:hover, :focus-visible) [data-nav-icon="reports"] path:nth-child(n + 2) {
+    stroke-dasharray: 1;
+    animation: navIconDraw 440ms ease-out both;
+  }
+  .sidebar button:is(:hover, :focus-visible) [data-nav-icon="reports"] path:last-child { animation-delay: 90ms; }
+
+  .sidebar button:is(:hover, :focus-visible) [data-nav-icon="records"] path:nth-child(n + 2) {
+    animation: navIconRow 340ms ease-in-out both;
+  }
+  .sidebar button:is(:hover, :focus-visible) [data-nav-icon="records"] path:last-child { animation-delay: 75ms; }
+
+  .sidebar button:is(:hover, :focus-visible) [data-nav-icon="settings"] path:nth-child(n + 2) { animation: navIconSlide 400ms ease-in-out; }
+  .sidebar button:is(:hover, :focus-visible) [data-nav-icon="settings"] path:nth-child(3) { animation-direction: alternate-reverse; }
+
+  .sidebar button:is(:hover, :focus-visible) [data-nav-icon="about"] path:last-child {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: navIconInfo 380ms ease-in-out;
+  }
+
+  .sidebar button:is(:hover, :focus-visible) [data-nav-icon="manual"] path:nth-child(-n + 2) {
+    transform-origin: 50% 50%;
+    animation: navIconBook 470ms ease-in-out;
+  }
+
+  .sidebarToggle svg { transition: transform 180ms ease-out; }
+  .sidebarToggle:is(:hover, :focus-visible) svg { transform: scale(1.12); }
+}
+
+@keyframes navIconTile {
+  0%, 100% { transform: scale(1); }
+  45% { transform: scale(1.18); }
+}
+
+@keyframes navIconDraw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes navIconRow {
+  0%, 100% { opacity: 1; }
+  45% { opacity: .4; }
+}
+
+@keyframes navIconSlide {
+  0%, 100% { transform: translateX(0); }
+  40% { transform: translateX(2.5px); }
+  70% { transform: translateX(-1.5px); }
+}
+
+@keyframes navIconInfo {
+  0%, 100% { transform: scale(1); }
+  45% { transform: scale(1.19); }
+}
+
+@keyframes navIconBook {
+  0%, 100% { transform: scaleX(1); }
+  28% { transform: scaleX(.76); }
+  68% { transform: scaleX(1.13); }
+}
+
+@keyframes navIconPulse {
+  0%, 100% { transform: scale(1); }
+  35% { transform: scaleY(1.26); }
+  65% { transform: scaleY(.92); }
+}
+
+@keyframes navIconBell {
+  0%, 100% { transform: rotate(0); }
+  30% { transform: rotate(-15deg); }
+  60% { transform: rotate(12deg); }
+  80% { transform: rotate(-5deg); }
+}
+
+@keyframes navIconSpark {
+  0%, 100% { transform: rotate(0) scale(1); }
+  45% { transform: rotate(18deg) scale(1.2); }
+}
+
 .sectionContent {
   --section-accent: var(--river-blue);
   --section-tint: var(--river-blue-soft);
@@ -155,6 +257,12 @@
     column-gap: var(--workspace-column-gap);
   }
 
+  @media (prefers-reduced-motion: no-preference) {
+    .workspace :global(.workspace-layout) {
+      transition: grid-template-columns 280ms cubic-bezier(.25, .75, .25, 1);
+    }
+  }
+
   .workspace :global(.workspace-content) { grid-column: 2; }
 
   .sidebar:global(.workspace-sidebar) {
@@ -163,10 +271,13 @@
     top: calc(var(--workspace-navbar-height) + var(--workspace-top));
     grid-column: 1;
     grid-row: 1;
-    width: var(--workspace-sidebar-width);
+    width: 100%;
     height: calc(var(--workspace-panel-height) - var(--workspace-top));
     overflow-y: auto;
+    overflow-x: hidden;
   }
+
+  .navLabel { white-space: nowrap; }
 
   .sidebarToggle {
     position: absolute;
@@ -342,8 +453,28 @@
 
 .topNotice[data-notice="true"] svg { color: var(--river-amber); }
 
+.topNotice:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  background: var(--river-amber-soft);
+  border-color: var(--river-amber);
+}
+
 .topNotice svg, .noticeCount { flex-shrink: 0; }
 .noticeText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .noticeText { animation: revealNotice 270ms ease-out both; }
+  .topNotice { transition: background-color 180ms ease, border-color 180ms ease; }
+  .topNotice:is(:hover, :focus-visible) svg {
+    transform-origin: 50% 20%;
+    animation: navIconBell 420ms ease-out;
+  }
+  .noticePanel:not([hidden]) { animation: revealNotice 220ms ease-out both; }
+}
+
+@keyframes revealNotice {
+  from { opacity: .35; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 .noticeCount {
   min-width: 20px;
   border-radius: 10px;

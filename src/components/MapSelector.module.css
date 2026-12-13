@@ -240,6 +240,53 @@
 .tooltipTag { color: #536278; }
 .tooltipStatus { margin-top: 4px; font-weight: 650; }
 
+.previewPin > span > svg {
+  outline: 2px solid #44a9bd;
+  outline-offset: 2px;
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .metrics { animation: revealDashboardContent 300ms ease-out both; }
+  .mapPanel { animation: revealDashboardContent 320ms ease-out 55ms both; }
+  .stationsPanel { animation: revealDashboardContent 340ms ease-out 105ms both; }
+  .metrics dd { animation: revealDashboardContent 250ms ease-out both; }
+  .brief { animation: revealDashboardContent 220ms ease-out both; }
+  .mapSelection strong { animation: revealDashboardContent 210ms ease-out both; }
+
+  .mapCanvas :global(.leaflet-marker-icon) > span > svg {
+    transform-origin: center bottom;
+    transition: transform 180ms ease-out;
+  }
+  .mapCanvas .previewPin > span > svg { transform: translateY(-3px) scale(1.13); }
+
+  .pinPulse::before {
+    content: "";
+    position: absolute;
+    left: 15px;
+    top: 14px;
+    width: 22px;
+    height: 22px;
+    border: 2px solid #43a8bd;
+    border-radius: 50%;
+    pointer-events: none;
+    animation: selectedPinRing 850ms ease-out 2 both;
+  }
+
+  .stationsPanel :global(.network-arrow) { transition: transform 170ms ease-out; }
+  .stationsPanel :global(.network-station:is(:hover, :focus-visible) .network-arrow) { transform: translateX(3px); }
+}
+
+@keyframes selectedPinRing {
+  from { opacity: .8; transform: translate(-50%, -50%) scale(.7); }
+  to { opacity: 0; transform: translate(-50%, -50%) scale(2.25); }
+}
+
+@keyframes revealDashboardContent {
+  from { opacity: .35; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 :global([data-appearance="night"]) .totalMetric { background: var(--river-blue-soft); color: var(--river-blue); }
 :global([data-appearance="night"]) .reportingMetric { background: var(--river-teal-soft); color: var(--river-teal); }
 :global([data-appearance="night"]) .noDataMetric { background: var(--river-indigo-soft); color: var(--river-indigo); }

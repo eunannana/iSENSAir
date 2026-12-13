@@ -187,7 +187,7 @@ export default function Page() {
               onClick={() => setNoticesOpen(!noticesOpen)}
             >
               <NavigationIcon name="alerts" />
-              <span className={styles.noticeText}>
+              <span className={styles.noticeText} key={featuredNotice ? `${featuredNotice.entry.name}:${featuredNotice.message}` : "network-status"}>
                 {featuredNotice ? `${featuredNotice.entry.label} · ${featuredNotice.message}` :
                   Object.keys(network.summaries).length < monitoringStations.length ? "Checking station status…" : "No current alerts"}
               </span>
