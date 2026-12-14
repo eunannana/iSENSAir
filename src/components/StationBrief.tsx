@@ -19,7 +19,9 @@ type Props = {
 };
 
 export default function StationBrief({ station, summary, onOpenDetails }: Props) {
-  const status = summary?.status ?? (station.dataKey ? "checking" : "unlinked");
+  const status = summary?.status ?? (
+    station.feedAvailable === null ? "unavailable" : station.feedAvailable ? "checking" : "unlinked"
+  );
   const readings = summary?.readings;
   const hasBriefReadings = briefSensors.some(({ key }) => readings?.[key] != null);
 

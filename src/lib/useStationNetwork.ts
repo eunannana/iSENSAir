@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { fetchSupportedLocations, fetchLatestData } from "@/lib/apiClient";
+import { useEffect, useRef, useState } from "react";
+import { fetchStations, fetchLatestData } from "@/lib/apiClient";
 import { getAIInsightSummary } from "@/lib/aiInsights";
-import { monitoringStations } from "@/lib/monitoringStations";
+import type { MonitoringStation } from "@/lib/monitoringStations";
 import { getRowNWQSResults, type SensorKey } from "@/lib/nwqs";
 
 export type StationSummary = {
@@ -28,7 +28,8 @@ export const sampleTime = new Intl.DateTimeFormat("en-MY", {
 });
 
 export default function useStationNetwork() {
-  const [supported, setSupported] = useState<string[] | null>(null);
+  const [stations, setStations] = useState<MonitoringStation[]>([]);
+  const lastKnownStations = useRef<MonitoringStation[]>([]);
   const [connection, setConnection] = useState<"checking" | "connected" | "unavailable">("checking");
   const [summaries, setSummaries] = useState<Record<string, StationSummary>>({});
   const [attempt, setAttempt] = useState(0);
@@ -42,19 +43,24 @@ export default function useStationNetwork() {
 
     async function load() {
       try {
-        const locations = await fetchSupportedLocations(attempt > 0);
+        const directory = await fetchStations(attempt > 0);
         if (cancelled) return;
-        setSupported(locations);
-        setConnection("connected");
+        lastKnownStations.current = directory.stations;
+        setStations(directory.stations);
+        setConnection(directory.source === "unavailable" ? "unavailable" : "connected");
 
-        await Promise.all(monitoringStations.map(async (station) => {
-          if (!station.dataKey || !locations.includes(station.dataKey)) {
+        await Promise.all(directory.stations.map(async (station) => {
+          if (station.feedAvailable === null) {
+            publish(station.name, { status: "unavailable" });
+            return;
+          }
+          if (!station.feedAvailable) {
             publish(station.name, { status: "unlinked" });
             return;
           }
 
           try {
-            const record = await fetchLatestData(station.dataKey);
+            const record = await fetchLatestData(station.name);
             const date = record?.Timestamp ? new Date(record.Timestamp) : null;
             const validDate = date && Number.isFinite(date.getTime()) ? date : null;
             const reporting = validDate && malaysiaDay.format(validDate) === malaysiaDay.format(new Date());
@@ -79,8 +85,8 @@ export default function useStationNetwork() {
         }));
       } catch {
         if (!cancelled) setConnection("unavailable");
-        for (const station of monitoringStations) {
-          publish(station.name, { status: station.dataKey ? "unavailable" : "unlinked" });
+        for (const station of lastKnownStations.current) {
+          publish(station.name, { status: station.feedAvailable === false ? "unlinked" : "unavailable" });
         }
       }
     }
@@ -91,7 +97,7 @@ export default function useStationNetwork() {
 
   return {
     summaries,
-    supported,
+    stations,
     connection,
     refresh: () => {
       setConnection("checking");

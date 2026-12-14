@@ -8,7 +8,7 @@ import AboutProject from "@/components/AboutProject";
 import UserManual from "@/components/UserManual";
 import { useAppearance } from "@/components/AppearanceProvider";
 import WeconTable, { type StationView } from "@/components/WeconTable";
-import { monitoringStations, type MonitoringStation } from "@/lib/monitoringStations";
+import type { MonitoringStation } from "@/lib/monitoringStations";
 import useStationNetwork, { sampleTime, stationStatusLabels } from "@/lib/useStationNetwork";
 import styles from "./page.module.css";
 
@@ -40,18 +40,22 @@ const lastViewKey = "isens-air-last-view";
 export default function Page() {
   const { appearance, setAppearance } = useAppearance();
   const [view, setView] = useState<PageView>("dashboard");
-  const [station, setStation] = useState<MonitoringStation>(monitoringStations[1]);
+  const [stationName, setStationName] = useState<string | null>(null);
   const [menuExpanded, setMenuExpanded] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [menuTooltip, setMenuTooltip] = useState<{ label: string; top: number; left: number } | null>(null);
   const [dashboardReset, setDashboardReset] = useState(0);
-  const [preferredStation, setPreferredStation] = useState<string>(monitoringStations[1].name);
+  const [preferredStation, setPreferredStation] = useState("semantan");
   const [alertStation, setAlertStation] = useState("all");
   const [alertType, setAlertType] = useState("all");
   const [noticeIndex, setNoticeIndex] = useState(0);
   const [noticesOpen, setNoticesOpen] = useState(false);
   const [showBackToTop, setShowBackToTop] = useState(false);
   const network = useStationNetwork();
+  const { stations } = network;
+  const defaultStation = stations.find((entry) => entry.name === preferredStation)
+    ?? stations.find((entry) => entry.name === "semantan") ?? stations[0];
+  const station = stations.find((entry) => entry.name === stationName) ?? defaultStation;
   const navRef = useRef<HTMLElement>(null);
   const indicatorRef = useRef<HTMLSpanElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -63,11 +67,8 @@ export default function Page() {
 
     try {
       setSidebarCollapsed(localStorage.getItem(sidebarPreferenceKey) === "true");
-      const preferred = monitoringStations.find((entry) => entry.name === localStorage.getItem(defaultStationKey));
-      if (preferred) {
-        setPreferredStation(preferred.name);
-        setStation(preferred);
-      }
+      const preferred = localStorage.getItem(defaultStationKey);
+      if (preferred) setPreferredStation(preferred);
 
       if (explicitView) {
         localStorage.setItem(lastViewKey, explicitView);
@@ -147,7 +148,7 @@ export default function Page() {
   }
 
   function selectStation(next: MonitoringStation) {
-    setStation(next);
+    setStationName(next.name);
     navigate("readings");
   }
 
@@ -181,8 +182,7 @@ export default function Page() {
 
   const showDashboard = view === "dashboard";
   const stationView = stationViews.includes(view as StationView);
-  const noFeed = station.dataKey && network.supported && !network.supported.includes(station.dataKey);
-  const notices = monitoringStations.flatMap((entry) => {
+  const notices = stations.flatMap((entry) => {
     const sample = network.summaries[entry.name];
     if (!sample) return [];
     const event = sample.status !== "reporting"
@@ -205,6 +205,9 @@ export default function Page() {
     ? [priorityNotice, ...notices.filter((notice) => notice !== priorityNotice)]
     : [];
   const featuredNotice = orderedNotices.length ? orderedNotices[noticeIndex % orderedNotices.length] : undefined;
+  const checkingStations = network.connection === "checking" || Object.keys(network.summaries).length < stations.length;
+  const noAlertsMessage = checkingStations ? "Checking station status…"
+    : network.connection === "unavailable" && !stations.length ? "Station directory unavailable" : "No current alerts";
 
   useEffect(() => {
     if (notices.length < 2 || noticesOpen) return;
@@ -243,8 +246,7 @@ export default function Page() {
             >
               <NavigationIcon name="alerts" />
               <span className={styles.noticeText} key={featuredNotice ? `${featuredNotice.entry.name}:${featuredNotice.message}` : "network-status"}>
-                {featuredNotice ? `${featuredNotice.entry.label} · ${featuredNotice.message}` :
-                  Object.keys(network.summaries).length < monitoringStations.length ? "Checking station status…" : "No current alerts"}
+                {featuredNotice ? `${featuredNotice.entry.label} · ${featuredNotice.message}` : noAlertsMessage}
               </span>
               {notices.length > 0 && <span className={styles.noticeCount} aria-label={`${notices.length} alerts`}>{notices.length}</span>}
             </button>
@@ -261,7 +263,7 @@ export default function Page() {
                     </li>
                   ))}
                 </ul>
-              ) : <p>{Object.keys(network.summaries).length < monitoringStations.length ? "Checking station status…" : "No current alerts."}</p>}
+              ) : <p>{noAlertsMessage}</p>}
               <button type="button" className={styles.allAlerts} onClick={() => openAlerts()}>
                 View all alerts <span aria-hidden="true">→</span>
               </button>
@@ -354,7 +356,8 @@ export default function Page() {
           {showDashboard && (
             <MapSelector
               key={dashboardReset}
-              onSelect={setStation}
+              stations={stations}
+              onSelect={(selected) => setStationName(selected.name)}
               onOpenDetails={selectStation}
               summaries={network.summaries}
               connection={network.connection}
@@ -362,7 +365,15 @@ export default function Page() {
             />
           )}
 
-          {stationView && (
+          {stationView && !station && (
+            <div className="station-panel workspace-empty" role="status">
+              <h2>{network.connection === "checking" ? "Loading monitoring stations…" : "Station directory unavailable"}</h2>
+              {network.connection === "unavailable" && (
+                <button className="workspace-secondary" type="button" onClick={network.refresh}>Retry</button>
+              )}
+            </div>
+          )}
+          {stationView && station && (
             <section className="station-dashboard">
               <header className="station-heading workspace-station-heading">
                 <div>
@@ -376,24 +387,27 @@ export default function Page() {
                   <span>Monitoring station</span>
                   <select
                     value={station.name}
-                    onChange={(event) => {
-                      const next = monitoringStations.find((entry) => entry.name === event.target.value);
-                      if (next) setStation(next);
-                    }}
+                    onChange={(event) => setStationName(event.target.value)}
                   >
-                    {monitoringStations.map((entry) => (
+                    {stations.map((entry) => (
                       <option key={entry.name} value={entry.name}>{entry.label}</option>
                     ))}
                   </select>
                 </label>
               </header>
-              {!station.dataKey || noFeed ? (
+              {station.feedAvailable === null ? (
+                <div className="station-panel workspace-empty">
+                  <h2>Telemetry feed unavailable</h2>
+                  <p>The current connection for {station.label} could not be checked.</p>
+                  <button className="workspace-secondary" type="button" onClick={network.refresh}>Retry</button>
+                </div>
+              ) : !station.feedAvailable ? (
                 <div className="station-panel workspace-empty">
                   <h2>Telemetry feed not linked</h2>
                   <p>Readings, historical data and reports for {station.label} require a linked data feed.</p>
                 </div>
               ) : (
-                <WeconTable key={station.name} initialArea={station.dataKey} stationLabel={station.label} view={view as StationView} />
+                <WeconTable key={station.name} initialArea={station.name} stationLabel={station.label} view={view as StationView} />
               )}
             </section>
           )}
@@ -410,7 +424,7 @@ export default function Page() {
                     <span>Station</span>
                     <select value={alertStation} onChange={(event) => setAlertStation(event.target.value)}>
                       <option value="all">All stations</option>
-                      {monitoringStations.map((entry) => <option key={entry.name} value={entry.name}>{entry.label}</option>)}
+                      {stations.map((entry) => <option key={entry.name} value={entry.name}>{entry.label}</option>)}
                     </select>
                   </label>
                   <label className="workspace-field">
@@ -436,7 +450,7 @@ export default function Page() {
                   </button>
                 </div>
                 <div className="workspace-notices" aria-live="polite">
-                  {Object.keys(network.summaries).length < monitoringStations.length && (
+                  {checkingStations && (
                     <p>Checking station readings…</p>
                   )}
                   {alertRows.length ? (
@@ -451,7 +465,7 @@ export default function Page() {
                         </li>
                       ))}
                     </ul>
-                  ) : Object.keys(network.summaries).length === monitoringStations.length && <p>No current notices match these filters.</p>}
+                  ) : !checkingStations && <p>{!stations.length ? noAlertsMessage : "No current notices match these filters."}</p>}
                 </div>
               </div>
             </section>
@@ -480,16 +494,17 @@ export default function Page() {
                 <label className="workspace-field">
                   <span>Default monitoring station</span>
                   <select
-                    value={preferredStation}
+                    value={defaultStation?.name ?? ""}
+                    disabled={!defaultStation}
                     onChange={(event) => {
-                      const next = monitoringStations.find((entry) => entry.name === event.target.value);
+                      const next = stations.find((entry) => entry.name === event.target.value);
                       if (!next) return;
                       setPreferredStation(next.name);
-                      setStation(next);
+                      setStationName(next.name);
                       localStorage.setItem(defaultStationKey, next.name);
                     }}
                   >
-                    {monitoringStations.map((entry) => <option key={entry.name} value={entry.name}>{entry.label}</option>)}
+                    {stations.map((entry) => <option key={entry.name} value={entry.name}>{entry.label}</option>)}
                   </select>
                 </label>
                 <p className="text-sm">Saved in this browser. Sample times are shown in Malaysia time (MYT).</p>

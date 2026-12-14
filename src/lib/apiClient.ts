@@ -1,7 +1,9 @@
 // API Client untuk backend isensair
-// Base URL: https://isensair-backend.onrender.com
+import type { MonitoringStation } from "./monitoringStations";
 
-const API_BASE = "https://isensair-backend.onrender.com";
+const API_BASE =
+  process.env.NEXT_PUBLIC_API_BASE_URL ||
+  "https://isensair-backend.onrender.com";
 
 // Callback untuk melacak status retry
 export type RetryCallback = (attempt: number, totalRetries: number, isBootingError: boolean) => void;
@@ -42,24 +44,51 @@ async function fetchWithRetry(input: RequestInfo, init?: RequestInit, retries = 
   }
 }
 
-// cache internal untuk daftar lokasi yang didukung
-let cachedLocations: string[] | null = null;
+type StationDirectory = {
+  stations: MonitoringStation[];
+  source: "vnet" | "sftp" | "unavailable";
+};
 
-/**
- * Ambil daftar lokasi yang didukung dari backend
- * Endpoint root: GET / -> { status: "ok", locations: ["semantan", "kechau"] }
- */
-export async function fetchSupportedLocations(refresh = false): Promise<string[]> {
-  if (cachedLocations && !refresh) return cachedLocations;
-  const url = `${API_BASE}/`;
-  const res = await fetchWithRetry(url);
+type StationResponse = {
+  id: string;
+  name: string;
+  tag: string;
+  gatewayId: string;
+  latitude: number;
+  longitude: number;
+  feedAvailable: boolean | null;
+};
+
+let cachedDirectory: StationDirectory | null = null;
+let directoryRequest: Promise<StationDirectory> | null = null;
+
+async function loadStations(): Promise<StationDirectory> {
+  const res = await fetchWithRetry(`${API_BASE}/stations`, { cache: "no-store" });
   if (!res.ok) {
-    throw new Error(`Failed to fetch supported locations: ${res.status}`);
+    throw new Error(`Failed to load the station directory: ${res.status}`);
   }
-  const json = await res.json();
-  const locs: string[] = json.locations || [];
-  cachedLocations = locs.map((l) => l.toLowerCase());
-  return cachedLocations;
+  const data: { stations: StationResponse[]; source: StationDirectory["source"] } = await res.json();
+  return {
+    source: data.source,
+    stations: data.stations.map((station) => ({
+      name: station.id,
+      label: station.name,
+      tag: station.tag,
+      id: station.gatewayId,
+      lat: station.latitude,
+      lng: station.longitude,
+      feedAvailable: station.feedAvailable,
+    })),
+  };
+}
+
+export async function fetchStations(refresh = false): Promise<StationDirectory> {
+  if (directoryRequest) return directoryRequest;
+  if (cachedDirectory && !refresh) return cachedDirectory;
+  directoryRequest = loadStations()
+    .then((directory) => (cachedDirectory = directory))
+    .finally(() => { directoryRequest = null; });
+  return directoryRequest;
 }
 
 /**
@@ -71,8 +100,8 @@ export async function validateLocation(location: string) {
     throw new Error("Location parameter is required");
   }
   const norm = location.toLowerCase();
-  const locs = await fetchSupportedLocations();
-  if (!locs.includes(norm)) {
+  const { stations } = await fetchStations();
+  if (!stations.some((station) => station.name === norm && station.feedAvailable === true)) {
     throw new Error(`Unsupported location: ${location}`);
   }
 }

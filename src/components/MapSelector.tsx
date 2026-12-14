@@ -3,12 +3,13 @@
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useEffect, useRef, useState } from "react";
-import { monitoringStations, type MonitoringStation } from "@/lib/monitoringStations";
+import type { MonitoringStation } from "@/lib/monitoringStations";
 import { sampleTime, stationStatusLabels, type StationSummary } from "@/lib/useStationNetwork";
 import StationBrief from "./StationBrief";
 import styles from "./MapSelector.module.css";
 
 type Props = {
+  stations: MonitoringStation[];
   onSelect: (station: MonitoringStation) => void;
   onOpenDetails: (station: MonitoringStation) => void;
   summaries: Record<string, StationSummary>;
@@ -16,13 +17,12 @@ type Props = {
   onRefresh: () => void;
 };
 
-const stationBounds = monitoringStations.map(({ lat, lng }): L.LatLngTuple => [lat, lng]);
-
 function allowsMapMotion() {
   return !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-function fitMapToStations(map: L.Map, animate = false) {
+function fitMapToStations(map: L.Map, stations: MonitoringStation[], animate = false) {
+  const stationBounds = stations.map(({ lat, lng }): L.LatLngTuple => [lat, lng]);
   const options: L.FitBoundsOptions = { padding: [52, 46], maxZoom: 12 };
   if (animate && allowsMapMotion()) {
     map.stop().flyToBounds(stationBounds, { ...options, duration: 0.9 });
@@ -97,13 +97,13 @@ function createPinIcon(station: MonitoringStation, color: string, isActive = tru
   });
 }
 
-type StationMapProps = Pick<Props, "onSelect" | "summaries"> & {
+type StationMapProps = Pick<Props, "onSelect" | "stations" | "summaries"> & {
   selectedStation: MonitoringStation | null;
   highlightedStation: string | null;
   onResetSelection: () => void;
 };
 
-function StationMap({ onSelect, summaries, selectedStation, highlightedStation, onResetSelection }: StationMapProps) {
+function StationMap({ onSelect, stations, summaries, selectedStation, highlightedStation, onResetSelection }: StationMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markersRef = useRef(new Map<string, L.Marker>());
@@ -127,7 +127,7 @@ function StationMap({ onSelect, summaries, selectedStation, highlightedStation, 
       maxBoundsViscosity: 1,
     });
     mapRef.current = map;
-    fitMapToStations(map);
+    fitMapToStations(map, stations);
 
     const sizeObserver = new ResizeObserver(() => {
       map.invalidateSize({ debounceMoveend: true });
@@ -147,7 +147,7 @@ function StationMap({ onSelect, summaries, selectedStation, highlightedStation, 
     }).addTo(map);
 
     const markers = new Map<string, L.Marker>();
-    for (const station of monitoringStations) {
+    for (const station of stations) {
       const marker = L.marker([station.lat, station.lng], {
         icon: createPinIcon(station, getMarkerColor(), true, true),
         riseOnHover: true,
@@ -168,11 +168,12 @@ function StationMap({ onSelect, summaries, selectedStation, highlightedStation, 
     return () => {
       sizeObserver.disconnect();
       mapRef.current = null;
+      previousSelection.current = null;
       markers.clear();
       map.off("zoomend", updateLabelVisibility);
       map.remove();
     };
-  }, []);
+  }, [stations]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -189,7 +190,7 @@ function StationMap({ onSelect, summaries, selectedStation, highlightedStation, 
     previousSelection.current = selectedStation;
 
     if (!selectedStation) {
-      fitMapToStations(map, true);
+      fitMapToStations(map, stations, true);
       return;
     }
 
@@ -213,10 +214,10 @@ function StationMap({ onSelect, summaries, selectedStation, highlightedStation, 
       map.off("moveend", pulseOnArrival);
       selectedMarker?.getElement()?.classList.remove(styles.pinPulse);
     };
-  }, [selectedStation]);
+  }, [selectedStation, stations]);
 
   useEffect(() => {
-    for (const station of monitoringStations) {
+    for (const station of stations) {
       const marker = markersRef.current.get(station.name);
       if (!marker) continue;
 
@@ -252,13 +253,13 @@ function StationMap({ onSelect, summaries, selectedStation, highlightedStation, 
       }
       marker.setTooltipContent(tooltip);
     }
-  }, [summaries]);
+  }, [stations, summaries]);
 
   useEffect(() => {
     for (const [name, marker] of markersRef.current) {
       marker.getElement()?.classList.toggle(styles.previewPin, name === highlightedStation);
     }
-  }, [highlightedStation, summaries]);
+  }, [highlightedStation, stations, summaries]);
 
   return (
     <div className="network-map-frame relative isolate">
@@ -269,7 +270,7 @@ function StationMap({ onSelect, summaries, selectedStation, highlightedStation, 
         aria-controls="station-map-canvas"
         onClick={() => {
           if (selectedStation) onResetSelection();
-          else if (mapRef.current) fitMapToStations(mapRef.current, true);
+          else if (mapRef.current) fitMapToStations(mapRef.current, stations, true);
         }}
       >
         Reset map view
@@ -278,8 +279,9 @@ function StationMap({ onSelect, summaries, selectedStation, highlightedStation, 
   );
 }
 
-export default function MapSelector({ onSelect, onOpenDetails, summaries, connection, onRefresh }: Props) {
-  const [selectedStation, setSelectedStation] = useState<MonitoringStation | null>(null);
+export default function MapSelector({ stations, onSelect, onOpenDetails, summaries, connection, onRefresh }: Props) {
+  const [selectedName, setSelectedName] = useState<string | null>(null);
+  const selectedStation = stations.find((station) => station.name === selectedName) ?? null;
   const [highlightedStation, setHighlightedStation] = useState<string | null>(null);
   const mapPanelRef = useRef<HTMLElement>(null);
   const briefHeaderRef = useRef<HTMLHeadingElement>(null);
@@ -288,7 +290,7 @@ export default function MapSelector({ onSelect, onOpenDetails, summaries, connec
   const reporting = statuses.filter((summary) => summary.status === "reporting").length;
   const noData = statuses.filter((summary) => summary.status === "no-data").length;
   const unavailable = statuses.filter((summary) => summary.status === "unavailable" || summary.status === "unlinked").length;
-  const complete = statuses.length === monitoringStations.length;
+  const complete = stations.length > 0 && statuses.length === stations.length;
   const mapStatus = selectedStation
     ? summaries[selectedStation.name]?.status ?? "checking"
     : connection;
@@ -305,7 +307,7 @@ export default function MapSelector({ onSelect, onOpenDetails, summaries, connec
 
   function showStation(station: MonitoringStation) {
     setHighlightedStation(null);
-    setSelectedStation(station);
+    setSelectedName(station.name);
     onSelect(station);
     if (window.matchMedia("(max-width: 640px)").matches) {
       mapPanelRef.current?.scrollIntoView({ block: "start" });
@@ -315,7 +317,7 @@ export default function MapSelector({ onSelect, onOpenDetails, summaries, connec
   return (
     <>
       <dl className={`workspace-metrics ${styles.metrics}`} aria-label="Station network summary">
-        <div className={styles.totalMetric}><dt>Total stations</dt><dd>{monitoringStations.length}</dd></div>
+        <div className={styles.totalMetric}><dt>Total stations</dt><dd>{stations.length || "—"}</dd></div>
         <div className={styles.reportingMetric}><dt>Reporting today</dt><dd key={complete ? reporting : "pending"}>{complete ? reporting : "—"}</dd></div>
         <div className={styles.noDataMetric}><dt>No data today</dt><dd key={complete ? noData : "pending"}>{complete ? noData : "—"}</dd></div>
         <div className={styles.unavailableMetric}><dt>Feed unavailable or unlinked</dt><dd key={complete ? unavailable : "pending"}>{complete ? unavailable : "—"}</dd></div>
@@ -333,13 +335,20 @@ export default function MapSelector({ onSelect, onOpenDetails, summaries, connec
               <strong key={selectedStation?.name ?? "all"}>{selectedStation?.label ?? "All stations"}</strong>
             </div>
           </div>
-          <StationMap
-            onSelect={showStation}
-            summaries={summaries}
-            selectedStation={selectedStation}
-            highlightedStation={highlightedStation}
-            onResetSelection={() => setSelectedStation(null)}
-          />
+          {stations.length > 0 ? (
+            <StationMap
+              onSelect={showStation}
+              stations={stations}
+              summaries={summaries}
+              selectedStation={selectedStation}
+              highlightedStation={highlightedStation}
+              onResetSelection={() => setSelectedName(null)}
+            />
+          ) : (
+            <p className="network-message" role="status">
+              {connection === "checking" ? "Loading monitoring stations…" : "Station locations are unavailable."}
+            </p>
+          )}
           <div className="network-legend">
             <span className="inline-flex items-center gap-2">
               <span className="inline-block h-3 w-3 rounded-full bg-emerald-500" />
@@ -379,7 +388,7 @@ export default function MapSelector({ onSelect, onOpenDetails, summaries, connec
                 type="button"
                 aria-label="Back to all stations"
                 onClick={() => {
-                  setSelectedStation(null);
+                  setSelectedName(null);
                   briefHeaderRef.current?.focus({ preventScroll: true });
                 }}
               >
@@ -411,7 +420,7 @@ export default function MapSelector({ onSelect, onOpenDetails, summaries, connec
                 <p className="network-message" role="status">The telemetry API is temporarily unavailable.</p>
               )}
               <ul>
-                {monitoringStations.map((location) => {
+                {stations.map((location) => {
                   const summary = summaries[location.name];
                   const status = summary ? stationStatusLabels[summary.status] : "Checking latest data";
                   const active = !summary || summary.status === "reporting";
