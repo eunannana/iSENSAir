@@ -6,6 +6,7 @@ import LoadingScreen from "@/components/LoadingScreen";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { getAIInsightSummary } from "@/lib/aiInsights";
+import { formatDisplayDateTime, getHourBucketKey, malaysiaDay, parseTimestamp } from "@/lib/stationTime";
 import {
   fetchLatestData,
   fetchDataByDateRange,
@@ -330,32 +331,7 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
   >({});
 
   function getDailySampleCount(dataRows: RowData[]): number {
-    if (!dataRows || dataRows.length === 0) return 0;
-
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const yesterday = new Date(today);
-    yesterday.setDate(yesterday.getDate() - 1);
-
-    let selectedRows = dataRows.filter((row) => {
-      if (!row?.Timestamp) return false;
-      const rowTime = parseTimestamp(row.Timestamp);
-      const rowDate = new Date(rowTime);
-      rowDate.setHours(0, 0, 0, 0);
-      return rowDate.getTime() === today.getTime();
-    });
-
-    if (selectedRows.length === 0) {
-      selectedRows = dataRows.filter((row) => {
-        if (!row?.Timestamp) return false;
-        const rowTime = parseTimestamp(row.Timestamp);
-        const rowDate = new Date(rowTime);
-        rowDate.setHours(0, 0, 0, 0);
-        return rowDate.getTime() === yesterday.getTime();
-      });
-    }
-
-    return selectedRows.length;
+    return getRecentRows(dataRows).length;
   }
 
   function hasValidSensorData(record: any): boolean {
@@ -458,69 +434,8 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
 
   function formatDisplayDate(dateStr: string) {
     if (!dateStr) return "-";
-    const date = new Date(dateStr);
-    if (isNaN(date.getTime())) return "-";
-
-    const day = String(date.getDate()).padStart(2, "0");
-    const month = String(date.getMonth() + 1).padStart(2, "0");
-    const year = date.getFullYear();
-
+    const [year, month, day] = dateStr.split("-");
     return `${day}/${month}/${year}`;
-  }
-
-  function formatDisplayDateTime(ts: string) {
-    if (!ts) return "-";
-    const date = new Date(ts);
-    if (isNaN(date.getTime())) return ts;
-
-    const day = String(date.getDate()).padStart(2, "0");
-    const month = String(date.getMonth() + 1).padStart(2, "0");
-    const year = date.getFullYear();
-    const hour = String(date.getHours()).padStart(2, "0");
-    const minute = String(date.getMinutes()).padStart(2, "0");
-    const second = String(date.getSeconds()).padStart(2, "0");
-
-    return `${day}/${month}/${year}, ${hour}:${minute}:${second}`;
-  }
-
-  function parseTimestamp(ts: string) {
-    if (!ts) return 0;
-
-    if (ts.includes("T")) {
-      const t = new Date(ts).getTime();
-      return Number.isNaN(t) ? 0 : t;
-    }
-
-    const [datePart, timePart] = ts.includes(",")
-      ? ts.split(",").map((s) => s.trim())
-      : ts.split(" ");
-
-    if (!datePart) return 0;
-
-    const [day, month, year] = datePart.split("/");
-    const timeArray = timePart ? timePart.split(":").map(Number) : [0, 0, 0];
-
-    const parsed = new Date(
-      Number(year),
-      Number(month) - 1,
-      Number(day),
-      timeArray[0] || 0,
-      timeArray[1] || 0,
-      timeArray[2] || 0,
-    ).getTime();
-
-    return Number.isNaN(parsed) ? 0 : parsed;
-  }
-
-  function getHourBucketKey(ts: string) {
-    const time = parseTimestamp(ts);
-    if (!time) return "";
-    const d = new Date(time);
-    const yyyy = d.getFullYear();
-    const mm = String(d.getMonth() + 1).padStart(2, "0");
-    const dd = String(d.getDate()).padStart(2, "0");
-    const hh = String(d.getHours()).padStart(2, "0");
-    return `${yyyy}-${mm}-${dd} ${hh}:00`;
   }
 
   function compressRowsToHourlyRepresentative(rows: RowData[]) {
@@ -591,42 +506,25 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
     return "bg-red-100 text-red-700 border-red-200";
   }
 
-  function getTodayInMalaysia() {
-    const formatter = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Kuala_Lumpur",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    });
-
-    return formatter.format(new Date());
-  }
-
-  function isSameMalaysiaDay(timestamp: string, reference: Date = new Date()) {
-    if (!timestamp) return false;
-
-    const parsed = new Date(timestamp);
-    if (Number.isNaN(parsed.getTime())) return false;
-
-    const formatter = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Kuala_Lumpur",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    });
-
-    return formatter.format(parsed) === formatter.format(reference);
-  }
-
   function shiftDate(dateString: string, diffDays: number) {
-    const [year, month, day] = dateString.split("-").map(Number);
-    const d = new Date(year, month - 1, day);
-    d.setDate(d.getDate() + diffDays);
+    const date = new Date(`${dateString}T00:00:00Z`);
+    date.setUTCDate(date.getUTCDate() + diffDays);
+    return date.toISOString().slice(0, 10);
+  }
 
-    const yyyy = d.getFullYear();
-    const mm = String(d.getMonth() + 1).padStart(2, "0");
-    const dd = String(d.getDate()).padStart(2, "0");
-    return `${yyyy}-${mm}-${dd}`;
+  function getRecentRows(dataRows: RowData[]): RowData[] {
+    const today = malaysiaDay();
+    const yesterday = shiftDate(today, -1);
+    const todayRows: RowData[] = [];
+    const yesterdayRows: RowData[] = [];
+    for (const row of dataRows) {
+      const time = parseTimestamp(row?.Timestamp);
+      if (!time) continue;
+      const day = malaysiaDay(time);
+      if (day === today) todayRows.push(row);
+      if (day === yesterday) yesterdayRows.push(row);
+    }
+    return todayRows.length ? todayRows : yesterdayRows;
   }
 
   function handleStartDateChange(nextStart: string) {
@@ -721,7 +619,7 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
   }
 
   async function fetchSevenDayAIHistory() {
-    const today = getTodayInMalaysia();
+    const today = malaysiaDay();
     const endDate = shiftDate(today, -1); // kemarin
     const startDate = shiftDate(endDate, -(AI_WINDOW_DAYS - 1)); // 7 hari termasuk kemarin
 
@@ -756,50 +654,9 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
             ? [...sortedDataParam]
             : [];
 
-          const parseTime = (ts: string) => {
-            if (!ts) return 0;
-            if (ts.includes("T")) {
-              const value = new Date(ts).getTime();
-              return Number.isNaN(value) ? 0 : value;
-            }
-
-            const [datePart, timePart] = ts.includes(",")
-              ? ts.split(",").map((s) => s.trim())
-              : ts.split(" ");
-
-            if (!datePart) return 0;
-
-            const [day, month, year] = datePart.split("/");
-            const timeArray = timePart
-              ? timePart.split(":").map(Number)
-              : [0, 0, 0];
-
-            const parsed = new Date(
-              Number(year),
-              Number(month) - 1,
-              Number(day),
-              timeArray[0] || 0,
-              timeArray[1] || 0,
-              timeArray[2] || 0,
-            ).getTime();
-
-            return Number.isNaN(parsed) ? 0 : parsed;
-          };
-
-          const getHourBucketKey = (ts: string) => {
-            const time = parseTime(ts);
-            if (!time) return "";
-            const d = new Date(time);
-            const yyyy = d.getFullYear();
-            const mm = String(d.getMonth() + 1).padStart(2, "0");
-            const dd = String(d.getDate()).padStart(2, "0");
-            const hh = String(d.getHours()).padStart(2, "0");
-            return `${yyyy}-${mm}-${dd} ${hh}:00`;
-          };
-
           const hourMap = new Map<string, RowData>();
           rows
-            .sort((a, b) => parseTime(a.Timestamp) - parseTime(b.Timestamp))
+            .sort((a, b) => parseTimestamp(a.Timestamp) - parseTimestamp(b.Timestamp))
             .forEach((row) => {
               if (!row?.Timestamp) return;
               if (
@@ -1113,7 +970,7 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
   }
 
   useEffect(() => {
-    const today = getTodayInMalaysia();
+    const today = malaysiaDay();
     setStart(today);
     setEnd(today);
     setCurrentPage(1);
@@ -1264,26 +1121,7 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
       (a, b) => parseTimestamp(b.Timestamp) - parseTimestamp(a.Timestamp),
     );
 
-    const yesterdayRef = new Date();
-    yesterdayRef.setDate(yesterdayRef.getDate() - 1);
-
-    const todayRows = validRows.filter((row) =>
-      isSameMalaysiaDay(row.Timestamp),
-    );
-
-    if (todayRows.length > 0) {
-      return todayRows.slice(0, 3);
-    }
-
-    const yesterdayRows = validRows.filter((row) =>
-      isSameMalaysiaDay(row.Timestamp, yesterdayRef),
-    );
-
-    if (yesterdayRows.length > 0) {
-      return yesterdayRows.slice(0, 3);
-    }
-
-    return [];
+    return getRecentRows(validRows).slice(0, 3);
   }, [latestData, sortedData, aiHistoryRows]);
 
   const hasRealtimeData = latestSnapshotRows.length > 0;
@@ -1292,9 +1130,8 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
     if (latestSnapshotRows.length === 0) return false;
     const firstTs = latestSnapshotRows[0]?.Timestamp;
     if (!firstTs) return false;
-    const yesterdayRef = new Date();
-    yesterdayRef.setDate(yesterdayRef.getDate() - 1);
-    return isSameMalaysiaDay(firstTs, yesterdayRef);
+    const time = parseTimestamp(firstTs);
+    return !!time && malaysiaDay(time) === shiftDate(malaysiaDay(), -1);
   }, [latestSnapshotRows]);
 
   const displayedSnapshotRow = useMemo(() => {
@@ -1331,31 +1168,7 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
   const getDailyAggregatedData = (dataRows: RowData[]): any | null => {
     if (!dataRows || dataRows.length === 0) return null;
 
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const yesterday = new Date(today);
-    yesterday.setDate(yesterday.getDate() - 1);
-
-    // Filter data untuk hari ini
-    let todayRows = dataRows.filter((row) => {
-      if (!row?.Timestamp) return false;
-      const rowTime = parseTimestamp(row.Timestamp);
-      const rowDate = new Date(rowTime);
-      rowDate.setHours(0, 0, 0, 0);
-      return rowDate.getTime() === today.getTime();
-    });
-
-    // Jika tidak ada data hari ini, gunakan kemarin
-    if (todayRows.length === 0) {
-      todayRows = dataRows.filter((row) => {
-        if (!row?.Timestamp) return false;
-        const rowTime = parseTimestamp(row.Timestamp);
-        const rowDate = new Date(rowTime);
-        rowDate.setHours(0, 0, 0, 0);
-        return rowDate.getTime() === yesterday.getTime();
-      });
-    }
-
+    const todayRows = getRecentRows(dataRows);
     if (todayRows.length === 0) return null;
 
     // Aggregate data: hitung rata-rata untuk setiap sensor
@@ -1700,14 +1513,7 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
     const pdf = new jsPDF("p", "mm", "a4");
     const pageWidth = pdf.internal.pageSize.getWidth();
 
-    const generatedAt = new Date().toLocaleString("en-MY", {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    });
+    const generatedAt = formatDisplayDateTime(new Date().toISOString());
 
     let currentY = 16;
 
@@ -2705,7 +2511,7 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
                       onChange={(e) => handleEndDateChange(e.target.value)}
                       min={start || undefined}
                       max={(() => {
-                        const today = getTodayInMalaysia();
+                        const today = malaysiaDay();
                         if (!start) return today;
                         const maxFromStart = shiftDate(
                           start,

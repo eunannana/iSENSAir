@@ -6,7 +6,7 @@ export interface LoadingScreenProps {
 
 const stageMessages = {
   connecting: "Connecting to the station network…",
-  booting: "The data server is starting up…",
+  booting: "The data server may be starting up…",
   loading: "Loading river monitoring data…",
 };
 

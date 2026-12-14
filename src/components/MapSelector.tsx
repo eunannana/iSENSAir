@@ -3,8 +3,9 @@
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useEffect, useRef, useState } from "react";
-import type { MonitoringStation } from "@/lib/monitoringStations";
-import { sampleTime, stationStatusLabels, type StationSummary } from "@/lib/useStationNetwork";
+import { gatewayLabels, type MonitoringStation } from "@/lib/monitoringStations";
+import { sampleTime, stationStatusLabels, type StationDirectoryWait, type StationSummary } from "@/lib/useStationNetwork";
+import LoadingScreen from "./LoadingScreen";
 import StationBrief from "./StationBrief";
 import styles from "./MapSelector.module.css";
 
@@ -14,6 +15,7 @@ type Props = {
   onOpenDetails: (station: MonitoringStation) => void;
   summaries: Record<string, StationSummary>;
   connection: "checking" | "connected" | "unavailable";
+  directoryWait: StationDirectoryWait;
   onRefresh: () => void;
 };
 
@@ -273,13 +275,13 @@ function StationMap({ onSelect, stations, summaries, selectedStation, highlighte
           else if (mapRef.current) fitMapToStations(mapRef.current, stations, true);
         }}
       >
-        Reset map view
+        Fit all stations
       </button>
     </div>
   );
 }
 
-export default function MapSelector({ stations, onSelect, onOpenDetails, summaries, connection, onRefresh }: Props) {
+export default function MapSelector({ stations, onSelect, onOpenDetails, summaries, connection, directoryWait, onRefresh }: Props) {
   const [selectedName, setSelectedName] = useState<string | null>(null);
   const selectedStation = stations.find((station) => station.name === selectedName) ?? null;
   const [highlightedStation, setHighlightedStation] = useState<string | null>(null);
@@ -345,9 +347,18 @@ export default function MapSelector({ stations, onSelect, onOpenDetails, summari
               onResetSelection={() => setSelectedName(null)}
             />
           ) : (
-            <p className="network-message" role="status">
-              {connection === "checking" ? "Loading monitoring stations…" : "Station locations are unavailable."}
-            </p>
+            <div className="network-map-frame">
+              <div className="network-map-canvas grid place-items-center">
+                {directoryWait ? (
+                  <LoadingScreen isVisible stage={directoryWait} />
+                ) : connection !== "checking" ? (
+                  <div className="network-message space-y-2 text-center">
+                    <p role="status">Station locations are unavailable.</p>
+                    <button className="workspace-secondary" type="button" onClick={onRefresh}>Retry</button>
+                  </div>
+                ) : null}
+              </div>
+            </div>
           )}
           <div className="network-legend">
             <span className="inline-flex items-center gap-2">
@@ -400,10 +411,10 @@ export default function MapSelector({ stations, onSelect, onOpenDetails, summari
                 type="button"
                 onClick={onRefresh}
                 disabled={connection === "checking"}
-                aria-label={connection === "checking" ? "Checking station status" : "Refresh station status"}
+                aria-label={directoryWait ? "Checking station status" : "Refresh station status"}
               >
                 <span aria-hidden="true">↻</span>{" "}
-                {connection === "checking" ? "Checking…" : "Refresh"}
+                {directoryWait ? "Checking…" : "Refresh"}
               </button>
             )}
           </div>
@@ -416,7 +427,7 @@ export default function MapSelector({ stations, onSelect, onOpenDetails, summari
             />
           ) : (
             <>
-              {connection === "unavailable" && (
+              {connection === "unavailable" && stations.length > 0 && (
                 <p className="network-message" role="status">The telemetry API is temporarily unavailable.</p>
               )}
               <ul>
@@ -441,10 +452,16 @@ export default function MapSelector({ stations, onSelect, onOpenDetails, summari
                         <span>
                           <strong>{location.label}</strong>
                           <span className="network-district">{location.tag}</span>
+                          <span className="network-district">{gatewayLabels[location.gatewayStatus]}</span>
                           <span className="network-status">
                             <span className="network-dot" style={{ backgroundColor: getMarkerColor(summary?.riskLevel, active) }} />
                             {status}
                           </span>
+                          {summary?.timestamp && (
+                            <span className="network-district">
+                              Last sample: <time dateTime={summary.timestamp}>{sampleTime.format(new Date(summary.timestamp))} MYT</time>
+                            </span>
+                          )}
                         </span>
                         <span className="network-arrow" aria-hidden="true">›</span>
                       </button>

@@ -3,18 +3,18 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import MonitoringHeader, { MonitoringBrand } from "@/components/MonitoringHeader";
+import LoadingScreen from "@/components/LoadingScreen";
 import NavigationIcon from "@/components/NavigationIcon";
 import AboutProject from "@/components/AboutProject";
 import UserManual from "@/components/UserManual";
 import { useAppearance } from "@/components/AppearanceProvider";
 import WeconTable, { type StationView } from "@/components/WeconTable";
-import type { MonitoringStation } from "@/lib/monitoringStations";
+import { gatewayLabels, type MonitoringStation } from "@/lib/monitoringStations";
 import useStationNetwork, { sampleTime, stationStatusLabels } from "@/lib/useStationNetwork";
 import styles from "./page.module.css";
 
 const MapSelector = dynamic(() => import("@/components/MapSelector"), {
   ssr: false,
-  loading: () => <p className="monitoring-surface p-6" role="status">Loading monitoring map…</p>,
 });
 
 const titles = {
@@ -206,7 +206,7 @@ export default function Page() {
     : [];
   const featuredNotice = orderedNotices.length ? orderedNotices[noticeIndex % orderedNotices.length] : undefined;
   const checkingStations = network.connection === "checking" || Object.keys(network.summaries).length < stations.length;
-  const noAlertsMessage = checkingStations ? "Checking station status…"
+  const noAlertsMessage = checkingStations ? (stations.length || network.directoryWait ? "Checking station status…" : "Station notifications")
     : network.connection === "unavailable" && !stations.length ? "Station directory unavailable" : "No current alerts";
 
   useEffect(() => {
@@ -361,16 +361,18 @@ export default function Page() {
               onOpenDetails={selectStation}
               summaries={network.summaries}
               connection={network.connection}
+              directoryWait={network.directoryWait}
               onRefresh={network.refresh}
             />
           )}
 
-          {stationView && !station && (
+          {stationView && !station && network.directoryWait && (
+            <LoadingScreen isVisible stage={network.directoryWait} />
+          )}
+          {stationView && !station && network.connection !== "checking" && (
             <div className="station-panel workspace-empty" role="status">
-              <h2>{network.connection === "checking" ? "Loading monitoring stations…" : "Station directory unavailable"}</h2>
-              {network.connection === "unavailable" && (
-                <button className="workspace-secondary" type="button" onClick={network.refresh}>Retry</button>
-              )}
+              <h2>Station directory unavailable</h2>
+              <button className="workspace-secondary" type="button" onClick={network.refresh}>Retry</button>
             </div>
           )}
           {stationView && station && (
@@ -382,6 +384,7 @@ export default function Page() {
                   </button>
                   <h1>{titles[view]}</h1>
                   <p>{station.label} · {station.tag} · Gateway {station.id}</p>
+                  <p>{gatewayLabels[station.gatewayStatus]}</p>
                 </div>
                 <label className="workspace-field">
                   <span>Monitoring station</span>

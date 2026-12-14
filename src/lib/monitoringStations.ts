@@ -6,4 +6,11 @@ export type MonitoringStation = {
   lat: number;
   lng: number;
   feedAvailable: boolean | null;
+  gatewayStatus: "online" | "offline" | "unknown";
+};
+
+export const gatewayLabels = {
+  online: "Gateway online",
+  offline: "Gateway offline",
+  unknown: "Gateway status unknown",
 };

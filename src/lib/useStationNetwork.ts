@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { fetchStations, fetchLatestData } from "@/lib/apiClient";
+import { fetchStations, fetchLatestData, observeStationDirectoryRetry } from "@/lib/apiClient";
 import { getAIInsightSummary } from "@/lib/aiInsights";
 import type { MonitoringStation } from "@/lib/monitoringStations";
 import { getRowNWQSResults, type SensorKey } from "@/lib/nwqs";
+import { MALAYSIA_ZONE, malaysiaDay, parseTimestamp } from "@/lib/stationTime";
 
 export type StationSummary = {
   status: "reporting" | "no-data" | "unavailable" | "unlinked";
@@ -15,6 +16,8 @@ export type StationSummary = {
   dominantParameters?: string[];
 };
 
+export type StationDirectoryWait = "connecting" | "booting" | null;
+
 export const stationStatusLabels = {
   reporting: "Reporting today",
   "no-data": "No data today",
@@ -22,20 +25,36 @@ export const stationStatusLabels = {
   unlinked: "Feed not linked",
 };
 
-const malaysiaDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kuala_Lumpur" });
 export const sampleTime = new Intl.DateTimeFormat("en-MY", {
-  dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kuala_Lumpur",
+  dateStyle: "medium", timeStyle: "short", timeZone: MALAYSIA_ZONE,
 });
 
 export default function useStationNetwork() {
   const [stations, setStations] = useState<MonitoringStation[]>([]);
   const lastKnownStations = useRef<MonitoringStation[]>([]);
   const [connection, setConnection] = useState<"checking" | "connected" | "unavailable">("checking");
+  const [directoryWait, setDirectoryWait] = useState<StationDirectoryWait>(null);
   const [summaries, setSummaries] = useState<Record<string, StationSummary>>({});
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
+    let delayElapsed = false;
+    let retrying = false;
+    const stopWatchingRetries = observeStationDirectoryRetry(() => {
+      retrying = true;
+      if (delayElapsed && !cancelled) setDirectoryWait("booting");
+    });
+    const waitTimer = window.setTimeout(() => {
+      delayElapsed = true;
+      if (!cancelled) setDirectoryWait(retrying ? "booting" : "connecting");
+    }, 2_500);
+
+    function finishDirectoryWait() {
+      window.clearTimeout(waitTimer);
+      stopWatchingRetries();
+      if (!cancelled) setDirectoryWait(null);
+    }
 
     function publish(name: string, summary: StationSummary) {
       if (!cancelled) setSummaries((previous) => ({ ...previous, [name]: summary }));
@@ -43,7 +62,7 @@ export default function useStationNetwork() {
 
     async function load() {
       try {
-        const directory = await fetchStations(attempt > 0);
+        const directory = await fetchStations(attempt > 0).finally(finishDirectoryWait);
         if (cancelled) return;
         lastKnownStations.current = directory.stations;
         setStations(directory.stations);
@@ -61,9 +80,8 @@ export default function useStationNetwork() {
 
           try {
             const record = await fetchLatestData(station.name);
-            const date = record?.Timestamp ? new Date(record.Timestamp) : null;
-            const validDate = date && Number.isFinite(date.getTime()) ? date : null;
-            const reporting = validDate && malaysiaDay.format(validDate) === malaysiaDay.format(new Date());
+            const time = parseTimestamp(record?.Timestamp);
+            const reporting = time && malaysiaDay(time) === malaysiaDay();
             const telemetry: Record<string, unknown> = record ?? {};
             const metrics = getRowNWQSResults(telemetry);
             const hasReadings = metrics.some(({ value }) => value !== null && value !== 0);
@@ -73,7 +91,7 @@ export default function useStationNetwork() {
               status: reporting ? "reporting" : "no-data",
               riskLevel: assessment?.overallClass !== "N/A" ? assessment?.riskLevel : undefined,
               overallClass: assessment?.overallClass,
-              timestamp: validDate ? validDate.toISOString() : undefined,
+              timestamp: time ? new Date(time).toISOString() : undefined,
               readings: hasReadings
                 ? Object.fromEntries(metrics.map(({ sensorKey, value }) => [sensorKey, value]))
                 : undefined,
@@ -84,7 +102,9 @@ export default function useStationNetwork() {
           }
         }));
       } catch {
-        if (!cancelled) setConnection("unavailable");
+        if (cancelled) return;
+        setConnection("unavailable");
+        setStations(lastKnownStations.current.map((station) => ({ ...station, gatewayStatus: "unknown" })));
         for (const station of lastKnownStations.current) {
           publish(station.name, { status: station.feedAvailable === false ? "unlinked" : "unavailable" });
         }
@@ -92,13 +112,17 @@ export default function useStationNetwork() {
     }
 
     void load();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      finishDirectoryWait();
+    };
   }, [attempt]);
 
   return {
     summaries,
     stations,
     connection,
+    directoryWait,
     refresh: () => {
       setConnection("checking");
       setSummaries({});

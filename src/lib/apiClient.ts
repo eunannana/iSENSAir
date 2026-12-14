@@ -18,29 +18,48 @@ export function setRetryCallback(callback: RetryCallback | null) {
   retryCallback = callback;
 }
 
-// perform fetch with simple retry/backoff to handle sleeping API
-async function fetchWithRetry(input: RequestInfo, init?: RequestInit, retries = 5, backoff = 1000): Promise<Response> {
-  let attempt = 0;
-  while (true) {
+type RetryOptions = {
+  retries?: number;
+  backoff?: number;
+  retryHtml?: boolean;
+  onRetry?: RetryCallback;
+};
+
+function waitForRetry(delay: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const abort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", abort);
+      resolve();
+    }, delay);
+    signal?.addEventListener("abort", abort, { once: true });
+  });
+}
+
+async function fetchWithRetry(
+  input: RequestInfo,
+  init?: RequestInit,
+  { retries = 5, backoff = 1000, retryHtml = false, onRetry }: RetryOptions = {},
+): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
     try {
       const res = await fetch(input, init);
-      if (!res.ok && [502, 503, 504].includes(res.status) && attempt < retries) {
-        // server not ready yet, fallthrough to retry
-        const isBootingError = [502, 503, 504].includes(res.status);
-        if (retryCallback) {
-          retryCallback(attempt + 1, retries, isBootingError);
-        }
-      } else {
-        return res;
-      }
+      // Render can serve an HTML startup page while the JSON API is coming up.
+      const startupPage = retryHtml && res.ok && res.headers.get("content-type")?.includes("text/html");
+      const retryable = startupPage || [502, 503, 504].includes(res.status);
+      if (!retryable || attempt >= retries) return res;
     } catch (err) {
-      if (attempt >= retries) throw err;
-      if (retryCallback) {
-        retryCallback(attempt + 1, retries, true);
-      }
+      if (attempt >= retries || init?.signal?.aborted) throw err;
     }
-    attempt++;
-    await new Promise((r) => setTimeout(r, backoff * attempt));
+    (onRetry ?? retryCallback)?.(attempt + 1, retries, true);
+    await waitForRetry(backoff * (attempt + 1), init?.signal);
   }
 }
 
@@ -57,13 +76,34 @@ type StationResponse = {
   latitude: number;
   longitude: number;
   feedAvailable: boolean | null;
+  gatewayStatus?: MonitoringStation["gatewayStatus"];
 };
 
 let cachedDirectory: StationDirectory | null = null;
 let directoryRequest: Promise<StationDirectory> | null = null;
+let directoryRetrying = false;
+const directoryRetryListeners = new Set<() => void>();
+
+export function observeStationDirectoryRetry(listener: () => void) {
+  directoryRetryListeners.add(listener);
+  if (directoryRetrying) listener();
+  return () => { directoryRetryListeners.delete(listener); };
+}
 
 async function loadStations(): Promise<StationDirectory> {
-  const res = await fetchWithRetry(`${API_BASE}/stations`, { cache: "no-store" });
+  const res = await fetchWithRetry(
+    `${API_BASE}/stations`,
+    { cache: "no-store", signal: AbortSignal.timeout(90_000) },
+    {
+      retries: 9,
+      backoff: 1_500,
+      retryHtml: true,
+      onRetry: () => {
+        directoryRetrying = true;
+        directoryRetryListeners.forEach((listener) => listener());
+      },
+    },
+  );
   if (!res.ok) {
     throw new Error(`Failed to load the station directory: ${res.status}`);
   }
@@ -78,6 +118,7 @@ async function loadStations(): Promise<StationDirectory> {
       lat: station.latitude,
       lng: station.longitude,
       feedAvailable: station.feedAvailable,
+      gatewayStatus: station.gatewayStatus ?? "unknown",
     })),
   };
 }
@@ -87,7 +128,10 @@ export async function fetchStations(refresh = false): Promise<StationDirectory> 
   if (cachedDirectory && !refresh) return cachedDirectory;
   directoryRequest = loadStations()
     .then((directory) => (cachedDirectory = directory))
-    .finally(() => { directoryRequest = null; });
+    .finally(() => {
+      directoryRequest = null;
+      directoryRetrying = false;
+    });
   return directoryRequest;
 }
 

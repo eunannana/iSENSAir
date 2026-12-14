@@ -1,4 +1,4 @@
-import type { MonitoringStation } from "@/lib/monitoringStations";
+import { gatewayLabels, type MonitoringStation } from "@/lib/monitoringStations";
 import type { SensorKey } from "@/lib/nwqs";
 import { sampleTime, stationStatusLabels, type StationSummary } from "@/lib/useStationNetwork";
 import styles from "./MapSelector.module.css";
@@ -46,6 +46,7 @@ export default function StationBrief({ station, summary, onOpenDetails }: Props)
       <div>
         <h3>{station.label}</h3>
         <p className={styles.briefTag}>{station.tag}</p>
+        <p className={styles.briefTag}>{gatewayLabels[station.gatewayStatus]}</p>
       </div>
       <div className={styles.briefSample} role="status">
         <strong>{status === "checking" ? "Checking latest data…" : stationStatusLabels[status]}</strong>
