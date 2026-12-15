@@ -2,12 +2,27 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
-type Appearance = "day" | "night";
+type Appearance = "system" | "day" | "night";
 const storageKey = "isens-air-appearance";
+const darkModeQuery = "(prefers-color-scheme: dark)";
 
-const AppearanceContext = createContext({
-  appearance: "day" as Appearance,
-  setAppearance: (_appearance: Appearance) => {},
+// Set the palette before the page contents are painted.
+const initializeAppearance = `(() => {
+  let preference;
+  try {
+    preference = localStorage.getItem(${JSON.stringify(storageKey)});
+  } catch {}
+  const prefersDark = window.matchMedia(${JSON.stringify(darkModeQuery)}).matches;
+  document.documentElement.dataset.appearance =
+    preference === "day" || preference === "night" ? preference : prefersDark ? "night" : "day";
+})();`;
+
+const AppearanceContext = createContext<{
+  appearance: Appearance;
+  setAppearance: (appearance: Appearance) => void;
+}>({
+  appearance: "system",
+  setAppearance: () => {},
 });
 
 export function useAppearance() {
@@ -15,22 +30,38 @@ export function useAppearance() {
 }
 
 export default function AppearanceProvider({ children }: { children: ReactNode }) {
-  const [appearance, setCurrentAppearance] = useState<Appearance>("day");
+  const [preference, setPreference] = useState<Appearance | null>(null);
 
   useEffect(() => {
+    let saved: string | null = null;
     try {
-      if (localStorage.getItem(storageKey) === "night") {
-        document.documentElement.dataset.appearance = "night";
-        setCurrentAppearance("night");
-      }
+      saved = localStorage.getItem(storageKey);
     } catch {
       // The appearance can still be changed when browser storage is disabled.
     }
+    setPreference(saved === "day" || saved === "night" ? saved : "system");
   }, []);
 
+  useEffect(() => {
+    if (preference === null) return;
+
+    if (preference !== "system") {
+      document.documentElement.dataset.appearance = preference;
+      return;
+    }
+
+    const darkMode = window.matchMedia(darkModeQuery);
+    function applySystemAppearance() {
+      document.documentElement.dataset.appearance = darkMode.matches ? "night" : "day";
+    }
+
+    applySystemAppearance();
+    darkMode.addEventListener("change", applySystemAppearance);
+    return () => darkMode.removeEventListener("change", applySystemAppearance);
+  }, [preference]);
+
   function setAppearance(next: Appearance) {
-    document.documentElement.dataset.appearance = next;
-    setCurrentAppearance(next);
+    setPreference(next);
     try {
       localStorage.setItem(storageKey, next);
     } catch {
@@ -38,5 +69,10 @@ export default function AppearanceProvider({ children }: { children: ReactNode }
     }
   }
 
-  return <AppearanceContext.Provider value={{ appearance, setAppearance }}>{children}</AppearanceContext.Provider>;
+  return (
+    <AppearanceContext.Provider value={{ appearance: preference ?? "system", setAppearance }}>
+      <script dangerouslySetInnerHTML={{ __html: initializeAppearance }} />
+      {children}
+    </AppearanceContext.Provider>
+  );
 }

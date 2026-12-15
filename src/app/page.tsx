@@ -485,11 +485,15 @@ export default function Page() {
                 <fieldset className={styles.appearanceChoices}>
                   <legend>Appearance</legend>
                   <div>
-                    {(["day", "night"] as const).map((mode) => (
+                    {([
+                      { mode: "system", label: "System", icon: null },
+                      { mode: "day", label: "Day", icon: "☀" },
+                      { mode: "night", label: "Night", icon: "☾" },
+                    ] as const).map(({ mode, label, icon }) => (
                       <label key={mode}>
                         <input type="radio" name="appearance" value={mode} checked={appearance === mode} onChange={() => setAppearance(mode)} />
-                        <span>{mode === "day" ? "☀" : "☾"}</span>
-                        {mode === "day" ? "Day" : "Night"}
+                        {icon && <span aria-hidden="true">{icon}</span>}
+                        {label}
                       </label>
                     ))}
                   </div>
