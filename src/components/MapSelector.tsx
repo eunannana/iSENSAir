@@ -4,7 +4,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useEffect, useRef, useState } from "react";
 import { gatewayLabels, type MonitoringStation } from "@/lib/monitoringStations";
-import { sampleTime, stationStatusLabels, type StationDirectoryWait, type StationSummary } from "@/lib/useStationNetwork";
+import { stationStatusLabels, type StationDirectoryWait, type StationSummary } from "@/lib/useStationNetwork";
 import LoadingScreen from "./LoadingScreen";
 import StationBrief from "./StationBrief";
 import styles from "./MapSelector.module.css";
@@ -33,6 +33,7 @@ function fitMapToStations(map: L.Map, stations: MonitoringStation[], animate = f
   }
 }
 
+const gatewayColors = { online: "#16a34a", offline: "#475569", unknown: "#94a3b8" };
 function getMarkerColor(riskLevel?: string, isActive = true): string {
   if (!isActive) return "#9ca3af";
 
@@ -283,7 +284,13 @@ function StationMap({ onSelect, stations, summaries, selectedStation, highlighte
 
 export default function MapSelector({ stations, onSelect, onOpenDetails, summaries, connection, directoryWait, onRefresh }: Props) {
   const [selectedName, setSelectedName] = useState<string | null>(null);
-  const selectedStation = stations.find((station) => station.name === selectedName) ?? null;
+  const selectedIndex = stations.findIndex((station) => station.name === selectedName);
+  const selectedStation = stations[selectedIndex] ?? null;
+  const canBrowse = selectedIndex >= 0 && stations.length > 1;
+  const previousStation = canBrowse
+    ? stations[(selectedIndex + stations.length - 1) % stations.length]
+    : undefined;
+  const nextStation = canBrowse ? stations[(selectedIndex + 1) % stations.length] : undefined;
   const [highlightedStation, setHighlightedStation] = useState<string | null>(null);
   const mapPanelRef = useRef<HTMLElement>(null);
   const briefHeaderRef = useRef<HTMLHeadingElement>(null);
@@ -292,7 +299,8 @@ export default function MapSelector({ stations, onSelect, onOpenDetails, summari
   const reporting = statuses.filter((summary) => summary.status === "reporting").length;
   const noData = statuses.filter((summary) => summary.status === "no-data").length;
   const unavailable = statuses.filter((summary) => summary.status === "unavailable" || summary.status === "unlinked").length;
-  const complete = stations.length > 0 && statuses.length === stations.length;
+  const complete = stations.length > 0 && statuses.length === stations.length
+    && statuses.every(({ status }) => status !== "checking");
   const mapStatus = selectedStation
     ? summaries[selectedStation.name]?.status ?? "checking"
     : connection;
@@ -307,11 +315,11 @@ export default function MapSelector({ stations, onSelect, onOpenDetails, summari
     }
   }, [selectedStation]);
 
-  function showStation(station: MonitoringStation) {
+  function showStation(station: MonitoringStation, scrollToMap = true) {
     setHighlightedStation(null);
     setSelectedName(station.name);
     onSelect(station);
-    if (window.matchMedia("(max-width: 640px)").matches) {
+    if (scrollToMap && window.matchMedia("(max-width: 640px)").matches) {
       mapPanelRef.current?.scrollIntoView({ block: "start" });
     }
   }
@@ -320,8 +328,8 @@ export default function MapSelector({ stations, onSelect, onOpenDetails, summari
     <>
       <dl className={`workspace-metrics ${styles.metrics}`} aria-label="Station network summary">
         <div className={styles.totalMetric}><dt>Total stations</dt><dd>{stations.length || "—"}</dd></div>
-        <div className={styles.reportingMetric}><dt>Reporting today</dt><dd key={complete ? reporting : "pending"}>{complete ? reporting : "—"}</dd></div>
-        <div className={styles.noDataMetric}><dt>No data today</dt><dd key={complete ? noData : "pending"}>{complete ? noData : "—"}</dd></div>
+        <div className={styles.reportingMetric}><dt>Historical data today</dt><dd key={complete ? reporting : "pending"}>{complete ? reporting : "—"}</dd></div>
+        <div className={styles.noDataMetric}><dt>No historical data today</dt><dd key={complete ? noData : "pending"}>{complete ? noData : "—"}</dd></div>
         <div className={styles.unavailableMetric}><dt>Feed unavailable or unlinked</dt><dd key={complete ? unavailable : "pending"}>{complete ? unavailable : "—"}</dd></div>
       </dl>
 
@@ -394,17 +402,26 @@ export default function MapSelector({ stations, onSelect, onOpenDetails, summari
               {selectedStation ? "Station brief" : "Monitoring stations"}
             </h2>
             {selectedStation ? (
-              <button
-                className={styles.backToStations}
-                type="button"
-                aria-label="Back to all stations"
-                onClick={() => {
-                  setSelectedName(null);
-                  briefHeaderRef.current?.focus({ preventScroll: true });
-                }}
-              >
-                <span aria-hidden="true">←</span> All stations
-              </button>
+              <div className={styles.stationNavigation} role="group" aria-label="Browse monitoring stations">
+                <button
+                  className={styles.backToStations}
+                  type="button"
+                  aria-label="Previous station"
+                  disabled={!previousStation}
+                  onClick={() => previousStation && showStation(previousStation, false)}
+                >
+                  <span aria-hidden="true">←</span> Prev
+                </button>
+                <button
+                  className={styles.backToStations}
+                  type="button"
+                  aria-label="Next station"
+                  disabled={!nextStation}
+                  onClick={() => nextStation && showStation(nextStation, false)}
+                >
+                  Next <span aria-hidden="true">→</span>
+                </button>
+              </div>
             ) : (
               <button
                 className="workspace-secondary network-refresh"
@@ -423,6 +440,10 @@ export default function MapSelector({ stations, onSelect, onOpenDetails, summari
               key={selectedStation.name}
               station={selectedStation}
               summary={summaries[selectedStation.name]}
+              onBackToStations={() => {
+                setSelectedName(null);
+                briefHeaderRef.current?.focus({ preventScroll: true });
+              }}
               onOpenDetails={() => onOpenDetails(selectedStation)}
             />
           ) : (
@@ -433,8 +454,7 @@ export default function MapSelector({ stations, onSelect, onOpenDetails, summari
               <ul>
                 {stations.map((location) => {
                   const summary = summaries[location.name];
-                  const status = summary ? stationStatusLabels[summary.status] : "Checking latest data";
-                  const active = !summary || summary.status === "reporting";
+                  const preview = summary?.realtime?.preview;
 
                   return (
                     <li key={location.name}>
@@ -452,14 +472,13 @@ export default function MapSelector({ stations, onSelect, onOpenDetails, summari
                         <span>
                           <strong>{location.label}</strong>
                           <span className="network-district">{location.tag}</span>
-                          <span className="network-district">{gatewayLabels[location.gatewayStatus]}</span>
                           <span className="network-status">
-                            <span className="network-dot" style={{ backgroundColor: getMarkerColor(summary?.riskLevel, active) }} />
-                            {status}
+                            <span className="network-dot" style={{ backgroundColor: gatewayColors[location.gatewayStatus] }} />
+                            {gatewayLabels[location.gatewayStatus]}
                           </span>
-                          {summary?.timestamp && (
+                          {(preview?.pH != null || preview?.oxygen != null) && (
                             <span className="network-district">
-                              Last sample: <time dateTime={summary.timestamp}>{sampleTime.format(new Date(summary.timestamp))} MYT</time>
+                              pH {preview.pH ?? "—"} · DO {preview.oxygen ?? "—"}
                             </span>
                           )}
                         </span>

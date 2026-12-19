@@ -1,5 +1,6 @@
 import { gatewayLabels, type MonitoringStation } from "@/lib/monitoringStations";
 import type { SensorKey } from "@/lib/nwqs";
+import { findRealtimeSensor } from "@/lib/realtimeReadings";
 import { sampleTime, stationStatusLabels, type StationSummary } from "@/lib/useStationNetwork";
 import styles from "./MapSelector.module.css";
 
@@ -15,15 +16,20 @@ const valueFormat = new Intl.NumberFormat("en-MY", { maximumFractionDigits: 2 })
 type Props = {
   station: MonitoringStation;
   summary?: StationSummary;
+  onBackToStations: () => void;
   onOpenDetails: () => void;
 };
 
-export default function StationBrief({ station, summary, onOpenDetails }: Props) {
+export default function StationBrief({ station, summary, onBackToStations, onOpenDetails }: Props) {
   const status = summary?.status ?? (
     station.feedAvailable === null ? "unavailable" : station.feedAvailable ? "checking" : "unlinked"
   );
-  const readings = summary?.readings;
-  const hasBriefReadings = briefSensors.some(({ key }) => readings?.[key] != null);
+  const realtime = summary?.realtime;
+  const hasRealtime = realtime != null && realtime.readings.some(({ value }) => value !== null);
+  const briefValues = briefSensors.map(({ key, label, unit }) => {
+    const value = hasRealtime ? findRealtimeSensor(realtime.readings, key)?.value : summary?.readings?.[key];
+    return { key, label, unit, value: typeof value === "number" ? valueFormat.format(value) : value };
+  });
 
   let insight: string;
   if (status === "checking") {
@@ -36,7 +42,7 @@ export default function StationBrief({ station, summary, onOpenDetails }: Props)
     insight = "No current assessment. A sample from today is needed.";
   } else if (summary?.riskLevel && summary.overallClass && summary.overallClass !== "N/A") {
     const drivers = summary.dominantParameters?.join(", ");
-    insight = `${summary.riskLevel} risk · Class ${summary.overallClass}. ${drivers ? `Main indicators: ${drivers}. ` : ""}Based on one sample.`;
+    insight = `${summary.riskLevel} risk · Class ${summary.overallClass}. ${drivers ? `Main indicators: ${drivers}. ` : ""}Based on the latest historical sample.`;
   } else {
     insight = "The latest sample has insufficient sensor values for an assessment.";
   }
@@ -57,29 +63,45 @@ export default function StationBrief({ station, summary, onOpenDetails }: Props)
           </p>
         )}
       </div>
-      {hasBriefReadings && (
-        <dl className={styles.briefReadings} aria-label="Latest sensor readings">
-          {briefSensors.map(({ key, label, unit }) => {
-            const value = readings?.[key];
-            return (
+      {realtime !== undefined && (
+        <div className={styles.briefSample}>
+          <strong>{hasRealtime ? "Real-time readings" : summary?.realtimeUnavailable ? "Real-time feed temporarily unavailable" : "No real-time readings"}</strong>
+          {hasRealtime && (
+            <p>
+              Retrieved{" "}
+              <time dateTime={realtime.fetchedAt}>{sampleTime.format(new Date(realtime.fetchedAt))} MYT</time>
+            </p>
+          )}
+        </div>
+      )}
+      {(hasRealtime || briefValues.some(({ value }) => value != null)) && (
+        <div>
+          {!hasRealtime && <p className={styles.briefTag}>Historical readings</p>}
+          <dl className={styles.briefReadings} aria-label={hasRealtime ? "Real-time sensor overview" : "Historical sensor overview"}>
+            {briefValues.map(({ key, label, unit, value }) => (
               <div key={key}>
                 <dt>{label}</dt>
                 <dd>
-                  {value == null ? "—" : valueFormat.format(value)}
+                  {value ?? "—"}
                   {value != null && unit && <span> {unit}</span>}
                 </dd>
               </div>
-            );
-          })}
-        </dl>
+            ))}
+          </dl>
+        </div>
       )}
       <div className={styles.briefInsight}>
         <h4>AI in brief</h4>
         <p>{insight}</p>
       </div>
-      <button className={styles.briefDetails} type="button" onClick={onOpenDetails}>
-        See details <span aria-hidden="true">→</span>
-      </button>
+      <div className={styles.briefActions}>
+        <button className={styles.backToStations} type="button" onClick={onBackToStations}>
+          <span aria-hidden="true">←</span> All stations
+        </button>
+        <button className={styles.briefDetails} type="button" onClick={onOpenDetails}>
+          See details <span aria-hidden="true">→</span>
+        </button>
+      </div>
     </div>
   );
 }

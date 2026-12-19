@@ -117,8 +117,23 @@
   white-space: nowrap;
 }
 
-.backToStations:hover { text-decoration: underline; }
+.backToStations:enabled:hover { text-decoration: underline; }
+.backToStations:disabled { opacity: 0.45; cursor: default; }
 .backToStations span { color: inherit; }
+
+.stationNavigation {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.briefActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
 
 .brief {
   display: grid;
