@@ -184,7 +184,7 @@ export default function Page() {
   const stationView = stationViews.includes(view as StationView);
   const notices = stations.flatMap((entry) => {
     const sample = network.summaries[entry.name];
-    if (!sample) return [];
+    if (!sample || sample.status === "checking") return [];
     const event = sample.status !== "reporting"
       ? { type: "Telemetry", message: stationStatusLabels[sample.status] }
       : sample.riskLevel === "High" || sample.riskLevel === "Critical"
@@ -205,7 +205,8 @@ export default function Page() {
     ? [priorityNotice, ...notices.filter((notice) => notice !== priorityNotice)]
     : [];
   const featuredNotice = orderedNotices.length ? orderedNotices[noticeIndex % orderedNotices.length] : undefined;
-  const checkingStations = network.connection === "checking" || Object.keys(network.summaries).length < stations.length;
+  const checkingStations = network.connection === "checking"
+    || stations.some(({ name }) => !network.summaries[name] || network.summaries[name].status === "checking");
   const noAlertsMessage = checkingStations ? (stations.length || network.directoryWait ? "Checking station status…" : "Station notifications")
     : network.connection === "unavailable" && !stations.length ? "Station directory unavailable" : "No current alerts";
 
@@ -398,19 +399,19 @@ export default function Page() {
                   </select>
                 </label>
               </header>
-              {station.feedAvailable === null ? (
+              {view !== "readings" && station.feedAvailable === null ? (
                 <div className="station-panel workspace-empty">
                   <h2>Telemetry feed unavailable</h2>
                   <p>The current connection for {station.label} could not be checked.</p>
                   <button className="workspace-secondary" type="button" onClick={network.refresh}>Retry</button>
                 </div>
-              ) : !station.feedAvailable ? (
+              ) : view !== "readings" && !station.feedAvailable ? (
                 <div className="station-panel workspace-empty">
                   <h2>Telemetry feed not linked</h2>
-                  <p>Readings, historical data and reports for {station.label} require a linked data feed.</p>
+                  <p>Historical data and reports for {station.label} require a linked historical feed.</p>
                 </div>
               ) : (
-                <WeconTable key={station.name} initialArea={station.name} stationLabel={station.label} view={view as StationView} />
+                <WeconTable key={station.name} initialArea={station.name} stationLabel={station.label} historicalFeed={station.feedAvailable} view={view as StationView} />
               )}
             </section>
           )}

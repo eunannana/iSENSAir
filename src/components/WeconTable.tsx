@@ -10,15 +10,21 @@ import { formatDisplayDateTime, getHourBucketKey, malaysiaDay, parseTimestamp } 
 import {
   fetchLatestData,
   fetchDataByDateRange,
-  validateLocation,
+  fetchRealtimeData,
   setRetryCallback,
+  type DateRangeResponse,
+  type HistoricalMetadata,
+  type LatestResponse,
+  type RealtimeResponse,
 } from "@/lib/apiClient";
+import { findRealtimeSensor } from "@/lib/realtimeReadings";
 
 export type StationView = "readings" | "trends" | "records" | "ai" | "reports";
 
 type Props = {
   initialArea: string;
   stationLabel?: string;
+  historicalFeed?: boolean | null;
   view?: StationView;
 };
 
@@ -101,7 +107,6 @@ type RowData = Record<string, any>;
 
 const AI_WINDOW_DAYS = 7;
 const AI_MAX_ROWS = 168;
-const REALTIME_ROTATION_MS = 120000;
 const MAX_VISUALIZATION_RANGE_DAYS = 14;
 const TABLE_ROWS_PER_PAGE_OPTIONS = [10, 25, 50, 100, "all"] as const;
 const NO_AI_HISTORY_MESSAGE =
@@ -270,19 +275,32 @@ function readReportAccess(): ReportAccess | null {
   }
 }
 
-export default function WeconTable({ initialArea, stationLabel = initialArea, view }: Props) {
+export default function WeconTable({ initialArea, stationLabel = initialArea, historicalFeed, view }: Props) {
   const [reportAccess, setReportAccess] = useState(freeReportAccess);
   useEffect(() => {
     if (view === "reports") setReportAccess(readReportAccess() ?? freeReportAccess);
   }, [view]);
   const area = initialArea;
+  const showReadings = !view || view === "readings";
 
   const [data, setData] = useState<RowData[]>([]);
-  const [latestData, setLatestData] = useState<RowData[]>([]);
+  const [historyMetadata, setHistoryMetadata] = useState<HistoricalMetadata | null>(null);
+  const [latestSample, setLatestSample] = useState<LatestResponse | null>(null);
+  const [stationReadings, setStationReadings] = useState<RealtimeResponse | null>();
+  const [readingsError, setReadingsError] = useState(false);
+  const [readingsCheckedAt, setReadingsCheckedAt] = useState<string | null>(null);
+  const [currentDisplayTime, setCurrentDisplayTime] = useState<string | null>(null);
+  const [snapshotAnimating, setSnapshotAnimating] = useState(false);
+  const [dailyHistory, setDailyHistory] = useState<DateRangeResponse | null>();
+  const [dailyHistoryError, setDailyHistoryError] = useState(false);
+  const canLoadHistory = historicalFeed !== false;
+  const today = malaysiaDay();
+  const needsAIHistory = !view || view === "ai" || view === "reports";
+  const needsRangeHistory = view !== "readings" && view !== "ai";
   const [aiHistoryRows, setAIHistoryRows] = useState<RowData[]>([]);
 
-  const [start, setStart] = useState("");
-  const [end, setEnd] = useState("");
+  const [start, setStart] = useState(today);
+  const [end, setEnd] = useState(today);
 
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [loadingStage, setLoadingStage] = useState<
@@ -300,13 +318,6 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
   const [currentPage, setCurrentPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState<number | "all">(10);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  const [refreshingLatest, setRefreshingLatest] = useState(false);
-  const [snapshotRotationIndex, setSnapshotRotationIndex] = useState(0);
-  const [currentDisplayTime, setCurrentDisplayTime] = useState(() =>
-    new Date().toISOString(),
-  );
-  const [snapshotAnimating, setSnapshotAnimating] = useState(false);
 
   const [aiDecision, setAIDecision] = useState<AIDecisionResponse | null>(null);
   const [loadingAIDecision, setLoadingAIDecision] = useState(false);
@@ -329,10 +340,6 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
   const detailedInsightCacheRef = useRef<
     Record<string, DetailedInsightResponse>
   >({});
-
-  function getDailySampleCount(dataRows: RowData[]): number {
-    return getRecentRows(dataRows).length;
-  }
 
   function hasValidSensorData(record: any): boolean {
     return SENSOR_KEYS.some((key) => {
@@ -512,20 +519,6 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
     return date.toISOString().slice(0, 10);
   }
 
-  function getRecentRows(dataRows: RowData[]): RowData[] {
-    const today = malaysiaDay();
-    const yesterday = shiftDate(today, -1);
-    const todayRows: RowData[] = [];
-    const yesterdayRows: RowData[] = [];
-    for (const row of dataRows) {
-      const time = parseTimestamp(row?.Timestamp);
-      if (!time) continue;
-      const day = malaysiaDay(time);
-      if (day === today) todayRows.push(row);
-      if (day === yesterday) yesterdayRows.push(row);
-    }
-    return todayRows.length ? todayRows : yesterdayRows;
-  }
 
   function handleStartDateChange(nextStart: string) {
     setStart(nextStart);
@@ -583,18 +576,20 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
 
     try {
       const json = await fetchDataByDateRange(area, fetchStart, fetchEnd);
-      const arr = Array.isArray(json) ? json : [];
+      const arr = json?.data ?? [];
 
       if (arr.length === 0) {
         setErrorMsg("Data not found for the selected date range");
       }
 
       setData(arr);
+      setHistoryMetadata(json);
       setLoadedRange({ start: fetchStart, end: fetchEnd });
       setCurrentPage(1);
     } catch {
       setErrorMsg("Failed to load historical data");
       setData([]);
+      setHistoryMetadata(null);
       setLoadedRange(null);
     } finally {
       setLoadingHistorical(false);
@@ -603,18 +598,10 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
 
   async function fetchLatestSnapshot() {
     try {
-      setRefreshingLatest(true);
-      const latestRecord = await fetchLatestData(area);
-
-      if (latestRecord && typeof latestRecord === "object") {
-        setLatestData([latestRecord]);
-      } else {
-        setLatestData([]);
-      }
+      setLatestSample(await fetchLatestData(area));
     } catch (error) {
       console.error("Error refreshing latest:", error);
-    } finally {
-      setRefreshingLatest(false);
+      setLatestSample(null);
     }
   }
 
@@ -626,8 +613,7 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
     setLoadingAIHistory(true);
     try {
       const json = await fetchDataByDateRange(area, startDate, endDate);
-      const arr = Array.isArray(json) ? json : [];
-      setAIHistoryRows(arr);
+      setAIHistoryRows(json?.data ?? []);
     } catch (error) {
       console.error("Failed to load 7-day AI history:", error);
       setAIHistoryRows([]);
@@ -970,20 +956,10 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
   }
 
   useEffect(() => {
-    const today = malaysiaDay();
-    setStart(today);
-    setEnd(today);
-    setCurrentPage(1);
-    setErrorMsg(null);
-    setLoadingStage("connecting");
-    setRetryAttempt(0);
-    setDetailedInsight(null);
-    setDetailedInsightError(null);
-    setShowInsightModal(false);
-    setAIQuickInsight("");
-    quickInsightCacheRef.current = {};
-    detailedInsightCacheRef.current = {};
-
+    if (!canLoadHistory || !needsRangeHistory || loadedRange) {
+      setLoadingInitial(false);
+      return;
+    }
     const handleRetry = (
       attempt: number,
       _totalRetries: number,
@@ -1000,14 +976,8 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
     async function loadInitial() {
       setLoadingInitial(true);
       try {
-        setLoadingStage("connecting");
-        await validateLocation(area);
         setLoadingStage("loading");
-        await Promise.all([
-          fetchHistorical(today, today),
-          fetchLatestSnapshot(),
-          fetchSevenDayAIHistory(),
-        ]);
+        await fetchHistorical(start, end);
       } catch {
         setErrorMsg("Failed to load initial data");
       } finally {
@@ -1017,24 +987,77 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
     }
 
     loadInitial();
-  }, [area]);
+  }, [area, canLoadHistory, needsRangeHistory]);
 
   useEffect(() => {
+    if (!canLoadHistory || !needsAIHistory) return;
+    void fetchLatestSnapshot();
+    void fetchSevenDayAIHistory();
+  }, [area, canLoadHistory, needsAIHistory]);
+
+  useEffect(() => {
+    if (!showReadings || !canLoadHistory) return;
+    const controller = new AbortController();
+    setDailyHistory(undefined);
+    setDailyHistoryError(false);
+    fetchDataByDateRange(area, today, today, controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setDailyHistory(result);
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setDailyHistory(null);
+        setDailyHistoryError(true);
+      });
+    return () => controller.abort();
+  }, [area, canLoadHistory, showReadings, today]);
+
+  useEffect(() => {
+    if (!showReadings) return;
+    const controller = new AbortController();
+    let pending = false;
+    async function refreshReadings() {
+      if (pending) return;
+      pending = true;
+      try {
+        const result = await fetchRealtimeData(area, controller.signal, true);
+        if (controller.signal.aborted) return;
+        setStationReadings(result?.readings.some(({ value }) => value !== null) ? result : null);
+        setReadingsCheckedAt(result ? new Date().toISOString() : null);
+        setReadingsError(false);
+      } catch {
+        if (controller.signal.aborted) return;
+        setStationReadings((previous) => previous ?? null);
+        setReadingsError(true);
+      } finally {
+        pending = false;
+      }
+    }
+
+    void refreshReadings();
     const interval = setInterval(() => {
-      if (document.hidden) return;
-      fetchLatestSnapshot();
-    }, 60000);
-
-    return () => clearInterval(interval);
-  }, [area]);
+      if (!document.hidden) void refreshReadings();
+    }, 60_000);
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+    };
+  }, [area, showReadings]);
 
   useEffect(() => {
-    const clockInterval = setInterval(() => {
-      setCurrentDisplayTime(new Date().toISOString());
-    }, 1000);
+    if (!showReadings || !readingsCheckedAt) return;
+    setSnapshotAnimating(true);
+    const timeout = window.setTimeout(() => setSnapshotAnimating(false), 700);
+    return () => window.clearTimeout(timeout);
+  }, [readingsCheckedAt, showReadings]);
 
-    return () => clearInterval(clockInterval);
-  }, []);
+  useEffect(() => {
+    if (!showReadings) return;
+    const updateClock = () => setCurrentDisplayTime(new Date().toISOString());
+    updateClock();
+    const interval = window.setInterval(updateClock, 1_000);
+    return () => window.clearInterval(interval);
+  }, [showReadings]);
 
   useEffect(() => {
     function handleKeydown(e: KeyboardEvent) {
@@ -1057,22 +1080,9 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
   }, [showInsightModal]);
 
   const sortedData = useMemo(() => {
-    const filtered = [...data].filter(hasValidSensorData);
+    const filtered = data.filter(hasValidSensorData);
 
     return filtered.sort(
-      (a, b) => parseTimestamp(b.Timestamp) - parseTimestamp(a.Timestamp),
-    );
-  }, [data]);
-
-  const tableSourceData = useMemo(() => {
-    return [...data]
-      .filter((row) => {
-        return SENSOR_KEYS.some((key) => {
-          const value = toNullableNumber(row?.[key]);
-          return value !== null && Math.abs(value) >= 0.005;
-        });
-      })
-      .sort(
       (a, b) => parseTimestamp(b.Timestamp) - parseTimestamp(a.Timestamp),
     );
   }, [data]);
@@ -1084,7 +1094,10 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
   }, [sortedData]);
 
   const tableRows = useMemo(() => {
-    return [...tableSourceData].sort((a, b) => {
+    return data.filter((row) => SENSOR_KEYS.some((key) => {
+      const value = toNullableNumber(row[key]);
+      return value !== null && Math.abs(value) >= 0.005;
+    })).sort((a, b) => {
       const baseCompare = compareTableValues(a, b, tableSortKey);
       if (baseCompare === 0) {
         const timeCompare = parseTimestamp(a.Timestamp) - parseTimestamp(b.Timestamp);
@@ -1093,7 +1106,7 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
 
       return tableSortAsc ? baseCompare : -baseCompare;
     });
-  }, [tableSourceData, compareTableValues, tableSortKey, tableSortAsc]);
+  }, [data, compareTableValues, tableSortKey, tableSortAsc]);
 
   const aiWindowRows = useMemo(() => {
     const filtered = [...aiHistoryRows].filter(hasValidSensorData);
@@ -1101,81 +1114,24 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
     return compressRowsToHourlyRepresentative(filtered);
   }, [aiHistoryRows]);
 
-  const latestRow = useMemo(() => {
-    return latestData.length ? latestData[0] : null;
-  }, [latestData]);
-
-  const latestSnapshotRows = useMemo(() => {
-    const merged = [...latestData, ...sortedData, ...aiHistoryRows];
-    const uniqueByTimestamp = new Map<string, any>();
-
-    merged.forEach((row) => {
-      if (!row || !row.Timestamp) return;
-      if (!hasValidSensorData(row)) return;
-      if (!uniqueByTimestamp.has(row.Timestamp)) {
-        uniqueByTimestamp.set(row.Timestamp, row);
-      }
-    });
-
-    const validRows = Array.from(uniqueByTimestamp.values()).sort(
-      (a, b) => parseTimestamp(b.Timestamp) - parseTimestamp(a.Timestamp),
-    );
-
-    return getRecentRows(validRows).slice(0, 3);
-  }, [latestData, sortedData, aiHistoryRows]);
-
-  const hasRealtimeData = latestSnapshotRows.length > 0;
-
-  const isRealtimeFallbackYesterday = useMemo(() => {
-    if (latestSnapshotRows.length === 0) return false;
-    const firstTs = latestSnapshotRows[0]?.Timestamp;
-    if (!firstTs) return false;
-    const time = parseTimestamp(firstTs);
-    return !!time && malaysiaDay(time) === shiftDate(malaysiaDay(), -1);
-  }, [latestSnapshotRows]);
-
-  const displayedSnapshotRow = useMemo(() => {
-    if (latestSnapshotRows.length === 0) return latestRow;
-    const index = snapshotRotationIndex % latestSnapshotRows.length;
-    return latestSnapshotRows[index];
-  }, [latestSnapshotRows, snapshotRotationIndex, latestRow]);
-
-  useEffect(() => {
-    const snapshotCount = latestSnapshotRows.length;
-
-    if (snapshotCount <= 1) {
-      setSnapshotRotationIndex(0);
-      return;
-    }
-
-    const rotateInterval = setInterval(() => {
-      setSnapshotRotationIndex((prev) => (prev + 1) % snapshotCount);
-    }, REALTIME_ROTATION_MS);
-
-    return () => clearInterval(rotateInterval);
-  }, [latestSnapshotRows.length]);
-
-  useEffect(() => {
-    setSnapshotAnimating(true);
-    const animationTimeout = setTimeout(() => {
-      setSnapshotAnimating(false);
-    }, 700);
-
-    return () => clearTimeout(animationTimeout);
-  }, [snapshotRotationIndex, latestRow?.Timestamp]);
+  const assessmentSample = latestSample;
+  const latestRow = assessmentSample?.latest ?? null;
 
   // Helper function untuk mendapatkan data daily (rata-rata harian)
-  const getDailyAggregatedData = (dataRows: RowData[]): any | null => {
-    if (!dataRows || dataRows.length === 0) return null;
+  const dailyRows = useMemo(() => {
+    const rows = showReadings ? dailyHistory?.data ?? [] : sortedData;
+    return rows.filter((row) => {
+      const time = parseTimestamp(row.Timestamp);
+      return time && malaysiaDay(time) === today
+        && SENSOR_KEYS.some((key) => toNullableNumber(row[key]) !== null);
+    });
+  }, [dailyHistory, showReadings, sortedData, today]);
 
-    const todayRows = getRecentRows(dataRows);
-    if (todayRows.length === 0) return null;
-
-    // Aggregate data: hitung rata-rata untuk setiap sensor
+  const dailyData = useMemo<RowData | null>(() => {
+    if (dailyRows.length === 0) return null;
     const aggregated: Record<string, number> = {};
-
     SENSOR_KEYS.forEach((key) => {
-      const values = todayRows
+      const values = dailyRows
         .map((row) => toNullableNumber(row[key]))
         .filter((v) => v !== null) as number[];
 
@@ -1187,29 +1143,24 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
 
     return {
       ...aggregated,
-      Timestamp: todayRows[0]?.Timestamp || new Date().toISOString(),
+      Timestamp: dailyRows.reduce((latest, row) =>
+        parseTimestamp(row.Timestamp) > parseTimestamp(latest.Timestamp) ? row : latest,
+      ).Timestamp,
     };
-  };
-
-  const dailyData = useMemo(() => {
-    return getDailyAggregatedData(sortedData);
-  }, [sortedData]);
-
-  const dailySampleCount = useMemo(() => {
-    return getDailySampleCount(sortedData);
-  }, [sortedData]);
+  }, [dailyRows]);
+  const dailySampleCount = dailyRows.length;
 
   const latestAssessment = useMemo(() => {
-    return assessOverallWaterQuality(displayedSnapshotRow);
-  }, [displayedSnapshotRow]);
+    return assessOverallWaterQuality(latestRow && hasValidSensorData(latestRow) ? latestRow : null);
+  }, [latestRow]);
 
   const dailyAssessment = useMemo(() => {
     return assessOverallWaterQuality(dailyData);
   }, [dailyData]);
 
   const aiInsight = useMemo(() => {
-    return getAIInsightSummary(dailyData, sortedData);
-  }, [dailyData, sortedData]);
+    return getAIInsightSummary(dailyData, dailyRows);
+  }, [dailyData, dailyRows]);
 
   const historicalAssessment = useMemo<OverallAssessment>(() => {
     if (aiWindowRows.length === 0) {
@@ -1415,6 +1366,7 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
   };
 
   useEffect(() => {
+    if (!needsAIHistory) return;
     if (latestRow && aiWindowRows.length > 0) {
       generateAIDecisionPanel(
         latestRow,
@@ -1429,7 +1381,7 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
       setAIDecision(null);
       setAIDecisionError(null);
     }
-  }, [aiWindowRows, aiHistoricalSummary]);
+  }, [needsAIHistory, latestRow, latestAssessment, aiWindowRows, aiHistoricalSummary]);
 
   useEffect(() => {
     const dailyTimestamp = dailyData?.Timestamp ?? "";
@@ -1447,7 +1399,7 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
     (async () => {
       const insightText = await generateQuickAIInsight(
         dailyData,
-        sortedData,
+        dailyRows,
         aiInsight,
         dailyAssessment,
         dailySampleCount,
@@ -1468,14 +1420,14 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
   }, [
     generateQuickAIInsight,
     dailyData,
-    sortedData,
+    dailyRows,
     aiInsight,
     dailyAssessment,
     dailySampleCount,
   ]);
 
   const reportReady = !loadingHistorical && loadedRange?.start === start && loadedRange?.end === end;
-  const latestForReport = displayedSnapshotRow || latestRow;
+  const latestForReport = latestRow;
   const reportRange = `${formatDisplayDate(start)} - ${formatDisplayDate(end)}`;
   const representativeHistoricalRows = useMemo(() => {
     if (view && view !== "reports") return [];
@@ -1542,6 +1494,7 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
 
     currentY += 6;
     pdf.text(`Reporting Period: ${reportRange}`, 14, currentY);
+    pdf.text(`History: ${historicalSourceLabel(historyMetadata)}`, 196, currentY, { align: "right" });
 
     currentY += 8;
 
@@ -1690,7 +1643,7 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
 
     pdfSectionTitle(
       pdf,
-      "Section 2 — Real-Time Water Quality Assessment",
+      "Section 2 — Historical Water Quality Assessment",
       currentY,
     );
     currentY += 8;
@@ -1699,7 +1652,7 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
     pdf.setFontSize(10);
     pdf.setTextColor(100, 116, 139);
     pdf.text(
-      `Latest Timestamp: ${latestForReport?.Timestamp ? formatDisplayDateTime(latestForReport.Timestamp) : "-"}`,
+      `Sample: ${latestForReport?.Timestamp ? formatDisplayDateTime(latestForReport.Timestamp) + " MYT" : "-"} | Source: ${historicalSourceLabel(assessmentSample)}`,
       14,
       currentY,
     );
@@ -2098,6 +2051,12 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
   }
 
   const showCharts = view === "trends" || showVisualization;
+  const sensorCards = stationReadings
+    ? SENSOR_KEYS.map((key) => ({ key, tag: findRealtimeSensor(stationReadings.readings, key) }))
+    : [];
+  const otherTags = stationReadings?.readings.filter((tag) =>
+    tag.value !== null && !sensorCards.some(({ tag: displayed }) => displayed === tag),
+  ) ?? [];
   const showRecords = view === "records" || showHistoricalTable;
   const isNoDataForSelectedRange =
     errorMsg === "Data not found for the selected date range";
@@ -2105,7 +2064,7 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
   return (
     <>
       <LoadingScreen
-        isVisible={loadingInitial}
+        isVisible={loadingInitial && !showReadings}
         stage={loadingStage}
         message={
           loadingStage === "booting"
@@ -2114,7 +2073,7 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
         }
       />
 
-      {loadingInitial ? null : (
+      {loadingInitial && !showReadings ? null : (
         <div className="mt-6 space-y-8">
           {errorMsg && !isNoDataForSelectedRange && (
             <div className="w-full">
@@ -2124,9 +2083,8 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
             </div>
           )}
 
-          <section className="w-full" hidden={Boolean(view && view !== "readings")}>
+          <section className="w-full" hidden={!showReadings}>
             <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-                {dailyData && (
                   <div className="xl:col-span-4">
                     <div className="station-panel h-full p-4 sm:p-5">
                       {/* HEADER */}
@@ -2144,7 +2102,12 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
                         </div>
                       </div>
 
-                      {/* MINI STATUS */}
+                      {dailyHistory && (
+                        <p className="mb-3 text-sm text-gray-600">
+                          {formatDisplayDate(today)} MYT
+                        </p>
+                      )}
+                      {dailyData ? (
                         <div className="river-tint rounded-2xl border p-5">
                         <p className="text-xs font-semibold uppercase tracking-[0.28em] text-slate-500">
                           Daily Classification
@@ -2195,124 +2158,98 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
                           </p>
                         </div>
                       </div>
-                    </div>
-                  </div>
-                )}
-
-                <div className={dailyData ? "xl:col-span-8" : "xl:col-span-12"}>
-                    <div className="station-panel h-full p-4 sm:p-5">
-                      {/* HEADER */}
-                      <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
-                        <div>
-                          <h2 className="flex items-center gap-2 text-lg font-semibold text-gray-900">
-                            <span
-                              className={`h-2 w-2 rounded-full ${
-                                hasRealtimeData
-                                  ? "bg-green-500 animate-pulse"
-                                  : "bg-amber-500"
-                              }`}
-                            />
-                            Real-Time Water Quality Assessment
-                          </h2>
-
-                          <p className="mt-1 text-sm text-gray-500">
-                            {hasRealtimeData
-                              ? "Live monitoring of key water quality parameters in the selected area"
-                              : "No valid realtime snapshot is available"}
-                          </p>
-                        </div>
-
-                        <div className="flex items-center gap-4">
-                          {/* LIVE STATUS */}
-                          {hasRealtimeData ? (
-                            <div
-                              className={`flex items-center gap-2 rounded-full px-4 py-2 shadow-sm ${
-                                isRealtimeFallbackYesterday
-                                  ? "border border-amber-300 bg-amber-100"
-                                  : "border border-green-300 bg-green-100"
-                              }`}
-                            >
-                              <span className="relative flex h-3 w-3">
-                                <span
-                                  className={`absolute inline-flex h-full w-full rounded-full opacity-75 ${
-                                    isRealtimeFallbackYesterday
-                                      ? "bg-amber-400"
-                                      : "animate-ping bg-green-400"
-                                  }`}
-                                ></span>
-                                <span
-                                  className={`relative inline-flex h-3 w-3 rounded-full ${
-                                    isRealtimeFallbackYesterday
-                                      ? "bg-amber-600"
-                                      : "bg-green-600"
-                                  }`}
-                                ></span>
-                              </span>
-                              <span
-                                className={`text-sm font-bold tracking-wide ${
-                                  isRealtimeFallbackYesterday
-                                    ? "text-amber-800"
-                                    : "text-green-800"
-                                }`}
-                              >
-                                {isRealtimeFallbackYesterday
-                                  ? "LAST VALID: YESTERDAY"
-                                  : "LIVE"}
-                              </span>
-                            </div>
-                          ) : (
-                            <div className="flex items-center gap-2 rounded-full border border-amber-300 bg-amber-100 px-4 py-2 shadow-sm">
-                              <span className="h-2.5 w-2.5 rounded-full bg-amber-600" />
-                              <span className="text-sm font-bold tracking-wide text-amber-800">
-                                WAITING FOR VALID DATA
-                              </span>
-                            </div>
-                          )}
-
-                          {/* TIME DISPLAY */}
-                          <div
-                            className={`flex items-center gap-2 rounded-xl border px-5 py-2 text-lg font-bold tracking-wide transition-all duration-300 ${
-                              snapshotAnimating
-                                ? "border-blue-400 bg-blue-50 text-blue-700 scale-[1.05] shadow-md"
-                                : "border-gray-300 bg-white text-gray-800"
-                            }`}
-                          >
-                            <span>
-                              {formatDisplayDateTime(currentDisplayTime)}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* SENSOR GRID */}
-                      {hasRealtimeData ? (
-                        <div
-                          className={`grid grid-cols-1 gap-5 rounded-2xl border border-slate-100 bg-white/60 p-1 transition-all duration-700 ease-out sm:grid-cols-2 2xl:grid-cols-3 ${
-                            snapshotAnimating
-                              ? "scale-[0.985] translate-y-0.5 opacity-75 shadow-inner"
-                              : "scale-100 translate-y-0 opacity-100 shadow-sm"
-                          }`}
-                        >
-                          {SENSOR_KEYS.map((key) => (
-                            <DataCard
-                              key={key}
-                              sensorKey={key}
-                              value={displayedSnapshotRow?.[key]}
-                              roundValue={roundValue}
-                            />
-                          ))}
-                        </div>
                       ) : (
-                        <div className="rounded-2xl border border-dashed border-amber-300 bg-amber-50 p-8 text-center">
-                          <p className="text-sm font-semibold text-amber-800">
-                            No valid realtime record found.
-                          </p>
-                          <p className="mt-2 text-sm text-amber-700">
-                            The latest record exists but may contain inactive or invalid sensor values.
+                        <div className="river-tint rounded-2xl border p-5" role="status">
+                          <p className="text-sm text-gray-700">
+                            {!canLoadHistory ? "A historical feed is not linked for this station."
+                              : dailyHistoryError ? "Today's historical readings are temporarily unavailable."
+                              : dailyHistory === undefined ? "Loading today's historical readings…"
+                              : "No historical readings for today (MYT)."}
                           </p>
                         </div>
                       )}
                     </div>
+                  </div>
+
+                <div className="xl:col-span-8">
+                  <div className="station-panel h-full p-4 sm:p-5">
+                    <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
+                      <div>
+                        <h2 className="flex items-center gap-2 text-lg font-semibold text-gray-900">
+                          <span className={`h-2 w-2 rounded-full ${stationReadings ? "bg-green-500" : "bg-amber-500"}`} />
+                          Real-Time Water Quality Assessment
+                        </h2>
+                        <p className="mt-1 text-sm text-gray-500">
+                          {stationReadings ? "Real-time readings" : "Sensor readings for the selected area"}
+                        </p>
+                      </div>
+                      {stationReadings && currentDisplayTime && (
+                        <div className="flex flex-wrap items-center gap-3">
+                          <span className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold ${
+                            readingsError ? "border-amber-200 bg-amber-50 text-amber-900" : "border-green-200 bg-green-50 text-green-800"
+                          }`}>
+                            <span aria-hidden="true" className="relative flex h-3 w-3">
+                              {!readingsError && <span className="absolute h-full w-full rounded-full bg-green-400 opacity-75 motion-safe:animate-ping" />}
+                              <span className={`relative h-3 w-3 rounded-full ${readingsError ? "bg-amber-500" : "bg-green-600"}`} />
+                            </span>
+                            {readingsError ? "UPDATE UNAVAILABLE" : "LIVE"}
+                          </span>
+                          <time
+                            className={`inline-flex items-center rounded-xl border px-5 py-2 text-lg font-bold tracking-wide motion-safe:transition-all motion-safe:duration-300 ${
+                              snapshotAnimating
+                                ? "border-blue-400 bg-blue-50 text-blue-700 shadow-md motion-safe:scale-[1.05]"
+                                : "border-gray-300 bg-white text-gray-800"
+                            }`}
+                            dateTime={currentDisplayTime}
+                            title="Current time in Malaysia"
+                          >
+                            {formatDisplayDateTime(currentDisplayTime)} MYT
+                          </time>
+                        </div>
+                      )}
+                    </div>
+                    {stationReadings ? (
+                      <>
+                        <div className={`grid grid-cols-1 gap-5 rounded-2xl border border-slate-100 bg-white/60 p-1 sm:grid-cols-2 2xl:grid-cols-3 motion-safe:transition-all motion-safe:duration-700 motion-safe:ease-out ${
+                          snapshotAnimating ? "shadow-inner motion-safe:scale-[0.985] motion-safe:translate-y-0.5 motion-safe:opacity-75" : "shadow-sm"
+                        }`}>
+                          {sensorCards.map(({ key, tag }) => {
+                            const ammoniaLabel = key !== "NH_Sensor" || !tag ? undefined
+                              : tag.name.trim().toUpperCase().replace(/\s+/g, "_") === "NH4-N_SENSOR" ? "Ammonium Nitrogen" : "Ammonium";
+                            return (
+                              <DataCard
+                                key={key}
+                                sensorKey={key}
+                                value={tag?.value}
+                                roundValue={roundValue}
+                                ammoniumLabel={ammoniaLabel}
+                              />
+                            );
+                          })}
+                        </div>
+                        {otherTags.length > 0 && (
+                          <details className="mt-4 text-sm text-gray-600">
+                            <summary className="cursor-pointer">Other readings</summary>
+                            <dl className="mt-2 space-y-1">
+                              {otherTags.map(({ name, value }, index) => (
+                                <div className="flex justify-between gap-3" key={index}>
+                                  <dt>{name}</dt><dd>{value}</dd>
+                                </div>
+                              ))}
+                            </dl>
+                          </details>
+                        )}
+                      </>
+                    ) : (
+                      <div className="rounded-2xl border border-dashed border-amber-300 bg-amber-50 p-8 text-center" role="status">
+                        <p className="text-sm font-semibold text-amber-800">
+                          {stationReadings === undefined ? "Checking station readings…"
+                            : readingsError ? "The reading feed is temporarily unavailable."
+                            : "No real-time readings are available."}
+                        </p>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             </section>
@@ -2487,6 +2424,11 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
                       ? "Load the selected dates before generating the full PDF."
                       : "Choose a date range and the sensors you want to review."}
                   </p>
+                  {historyMetadata && (
+                    <p className="mt-1 text-sm text-gray-600">
+                      Source: {historicalSourceLabel(historyMetadata)}
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-end justify-end gap-3">
@@ -2563,7 +2505,7 @@ export default function WeconTable({ initialArea, stationLabel = initialArea, vi
                         <h4 className="font-semibold">Latest readings</h4>
                         {latestForReport ? (
                           <>
-                            <p className="mt-1 text-gray-600">{formatDisplayDateTime(latestForReport.Timestamp)}</p>
+                            <p className="mt-1 text-gray-600">{historicalSourceLabel(assessmentSample)} · {formatDisplayDateTime(latestForReport.Timestamp)} MYT</p>
                             <dl className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-3">
                               {SENSOR_KEYS.map((key) => (
                                 <div key={key}>
@@ -3770,31 +3712,33 @@ function HeroMetricCard({
   );
 }
 
+function historicalSourceLabel(sample: HistoricalMetadata | null) {
+  if (!sample) return "—";
+  if (sample.source === "vnet") return "V-NET";
+  return sample.fallback ? "SFTP backup" : "SFTP";
+}
+
 function DataCard({
   sensorKey,
   value,
   roundValue,
+  ammoniumLabel,
 }: {
   sensorKey: string;
   value: any;
   roundValue: (val: any) => string;
+  ammoniumLabel?: string;
 }) {
   const meta = SENSOR_META[sensorKey];
-  const numericValue = Number(value);
-  const isInactive =
-    value !== null &&
-    value !== undefined &&
-    value !== "" &&
-    Number.isFinite(numericValue) &&
-    numericValue === 0;
-  const outOfRange = !isInactive && isValueOutOfPhysicalRange(sensorKey, value);
+  const numericValue = toNullableNumber(value);
+  const outOfRange = !ammoniumLabel && isValueOutOfPhysicalRange(sensorKey, numericValue);
 
   return (
     <div className="group relative overflow-hidden rounded-xl border border-slate-200 bg-white p-4">
       {/* top accent */}
       <div
         className={`absolute inset-x-0 top-0 h-1 opacity-80 ${
-          isInactive
+          numericValue === null
             ? "bg-slate-400"
             : outOfRange
               ? "bg-amber-500"
@@ -3804,11 +3748,11 @@ function DataCard({
 
       <div className="flex items-start justify-between gap-3">
         <p className="pr-3 text-sm font-medium leading-6 text-slate-600">
-          {meta.label}
+          {ammoniumLabel ?? meta.label}
         </p>
 
         <span className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
-          {meta.shortLabel}
+          {ammoniumLabel ? "NH₄" : meta.shortLabel}
         </span>
       </div>
 
@@ -3816,18 +3760,18 @@ function DataCard({
         <p className="text-4xl font-bold tracking-tight text-slate-900">
           <span
             className={
-              isInactive
+              numericValue === null
                 ? "text-slate-400"
                 : outOfRange
                   ? "text-red-600"
                   : "text-slate-900"
             }
           >
-            {isInactive ? "Inactive" : roundValue(value)}
+            {numericValue === null ? "—" : roundValue(numericValue)}
           </span>
         </p>
 
-        {!isInactive && meta.unit ? (
+        {numericValue !== null && meta.unit ? (
           <span className="pb-1 text-sm font-medium text-slate-500">
             {meta.unit}
           </span>

@@ -1,28 +1,31 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { fetchStations, fetchLatestData, observeStationDirectoryRetry } from "@/lib/apiClient";
+import { fetchStations, fetchLatestData, fetchRealtimeData, observeStationDirectoryRetry, type RealtimeResponse } from "@/lib/apiClient";
 import { getAIInsightSummary } from "@/lib/aiInsights";
 import type { MonitoringStation } from "@/lib/monitoringStations";
 import { getRowNWQSResults, type SensorKey } from "@/lib/nwqs";
 import { MALAYSIA_ZONE, malaysiaDay, parseTimestamp } from "@/lib/stationTime";
 
 export type StationSummary = {
-  status: "reporting" | "no-data" | "unavailable" | "unlinked";
+  status: "checking" | "reporting" | "no-data" | "unavailable" | "unlinked";
   riskLevel?: string;
   overallClass?: string;
   timestamp?: string;
   readings?: Partial<Record<SensorKey, number | null>>;
   dominantParameters?: string[];
+  realtime?: RealtimeResponse | null;
+  realtimeUnavailable?: boolean;
 };
 
 export type StationDirectoryWait = "connecting" | "booting" | null;
 
 export const stationStatusLabels = {
-  reporting: "Reporting today",
-  "no-data": "No data today",
-  unavailable: "Feed unavailable",
-  unlinked: "Feed not linked",
+  checking: "Checking historical data",
+  reporting: "Historical data today",
+  "no-data": "No historical data today",
+  unavailable: "Historical feed unavailable",
+  unlinked: "Historical feed not linked",
 };
 
 export const sampleTime = new Intl.DateTimeFormat("en-MY", {
@@ -38,6 +41,7 @@ export default function useStationNetwork() {
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    const realtimeRequests = new AbortController();
     let cancelled = false;
     let delayElapsed = false;
     let retrying = false;
@@ -56,8 +60,41 @@ export default function useStationNetwork() {
       if (!cancelled) setDirectoryWait(null);
     }
 
-    function publish(name: string, summary: StationSummary) {
-      if (!cancelled) setSummaries((previous) => ({ ...previous, [name]: summary }));
+    function publish(name: string, summary: Partial<StationSummary>) {
+      if (!cancelled) setSummaries((previous) => ({
+        ...previous,
+        [name]: { ...(previous[name] ?? { status: "checking" }), ...summary },
+      }));
+    }
+
+    async function loadHistorical(station: MonitoringStation): Promise<StationSummary> {
+      if (station.feedAvailable === null) return { status: "unavailable" };
+      if (!station.feedAvailable) return { status: "unlinked" };
+
+      try {
+        const sample = await fetchLatestData(station.name);
+        const record = sample?.latest;
+        const time = parseTimestamp(record?.Timestamp);
+        const reporting = time && malaysiaDay(time) === malaysiaDay();
+        const telemetry: Record<string, unknown> = record ?? {};
+        const metrics = getRowNWQSResults(telemetry);
+        const hasReadings = metrics.some(({ value }) => value !== null);
+        const assessment = reporting && metrics.some(({ value }) => value !== null && value !== 0)
+          ? getAIInsightSummary(record, [record])
+          : null;
+        return {
+          status: reporting ? "reporting" : "no-data",
+          riskLevel: assessment?.overallClass !== "N/A" ? assessment?.riskLevel : undefined,
+          overallClass: assessment?.overallClass,
+          timestamp: time ? new Date(time).toISOString() : undefined,
+          readings: hasReadings
+            ? Object.fromEntries(metrics.map(({ sensorKey, value }) => [sensorKey, value]))
+            : undefined,
+          dominantParameters: assessment?.dominantParameters,
+        };
+      } catch {
+        return { status: "unavailable" };
+      }
     }
 
     async function load() {
@@ -68,39 +105,14 @@ export default function useStationNetwork() {
         setStations(directory.stations);
         setConnection(directory.source === "unavailable" ? "unavailable" : "connected");
 
-        await Promise.all(directory.stations.map(async (station) => {
-          if (station.feedAvailable === null) {
-            publish(station.name, { status: "unavailable" });
-            return;
-          }
-          if (!station.feedAvailable) {
-            publish(station.name, { status: "unlinked" });
-            return;
-          }
-
-          try {
-            const record = await fetchLatestData(station.name);
-            const time = parseTimestamp(record?.Timestamp);
-            const reporting = time && malaysiaDay(time) === malaysiaDay();
-            const telemetry: Record<string, unknown> = record ?? {};
-            const metrics = getRowNWQSResults(telemetry);
-            const hasReadings = metrics.some(({ value }) => value !== null && value !== 0);
-            const assessment = reporting && hasReadings ? getAIInsightSummary(record, [record]) : null;
-
-            publish(station.name, {
-              status: reporting ? "reporting" : "no-data",
-              riskLevel: assessment?.overallClass !== "N/A" ? assessment?.riskLevel : undefined,
-              overallClass: assessment?.overallClass,
-              timestamp: time ? new Date(time).toISOString() : undefined,
-              readings: hasReadings
-                ? Object.fromEntries(metrics.map(({ sensorKey, value }) => [sensorKey, value]))
-                : undefined,
-              dominantParameters: assessment?.dominantParameters,
-            });
-          } catch {
-            publish(station.name, { status: "unavailable" });
-          }
-        }));
+        await Promise.all(directory.stations.flatMap((station) => [
+          ...(directory.realtimeEnabled ? [
+            fetchRealtimeData(station.name, realtimeRequests.signal)
+              .then((realtime) => publish(station.name, { realtime }))
+              .catch(() => publish(station.name, { realtime: null, realtimeUnavailable: true })),
+          ] : []),
+          loadHistorical(station).then((history) => publish(station.name, history)),
+        ]));
       } catch {
         if (cancelled) return;
         setConnection("unavailable");
@@ -114,6 +126,7 @@ export default function useStationNetwork() {
     void load();
     return () => {
       cancelled = true;
+      realtimeRequests.abort();
       finishDirectoryWait();
     };
   }, [attempt]);
