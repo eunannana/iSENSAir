@@ -268,21 +268,6 @@ main:has(.monitoring-page) + footer { margin-top: 0; }
   background: #dfe9e4;
 }
 
-.network-map-reset {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 1;
-  min-height: 32px;
-  padding-inline: 9px;
-  border: 1px solid var(--river-line);
-  border-radius: 5px;
-  background: var(--river-surface);
-  color: var(--river-accent);
-  font-size: .75rem;
-  font-weight: 650;
-}
-
 .network-legend {
   display: flex;
   flex-wrap: wrap;

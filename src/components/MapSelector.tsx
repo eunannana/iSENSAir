@@ -109,13 +109,17 @@ type StationMapProps = Pick<Props, "onSelect" | "stations" | "summaries"> & {
 function StationMap({ onSelect, stations, summaries, selectedStation, highlightedStation, onResetSelection }: StationMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const previousView = useRef<{ center: L.LatLng; zoom: number } | null>(null);
+  const satelliteSelected = useRef(false);
   const markersRef = useRef(new Map<string, L.Marker>());
   const selectRef = useRef(onSelect);
+  const resetSelectionRef = useRef(onResetSelection);
   const previousSelection = useRef<MonitoringStation | null>(null);
 
   useEffect(() => {
     selectRef.current = onSelect;
-  }, [onSelect]);
+    resetSelectionRef.current = onResetSelection;
+  }, [onSelect, onResetSelection]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -130,7 +134,30 @@ function StationMap({ onSelect, stations, summaries, selectedStation, highlighte
       maxBoundsViscosity: 1,
     });
     mapRef.current = map;
-    fitMapToStations(map, stations);
+    if (previousView.current) {
+      map.setView(previousView.current.center, previousView.current.zoom, { animate: false });
+    } else {
+      fitMapToStations(map, stations);
+    }
+
+    const zoomControls = map.zoomControl.getContainer();
+    const resetControl = L.DomUtil.create("a", styles.resetView, zoomControls) as HTMLAnchorElement;
+    resetControl.href = "#";
+    resetControl.role = "button";
+    resetControl.ariaLabel = "Reset map view";
+    resetControl.title = "Reset view to fit all stations";
+    resetControl.textContent = "↻";
+    resetControl.setAttribute("aria-controls", container.id);
+    const resetView = (event: Event) => {
+      L.DomEvent.stop(event);
+      if (previousSelection.current) resetSelectionRef.current();
+      else fitMapToStations(map, stations, true);
+    };
+    const resetOnSpace = (event: KeyboardEvent) => {
+      if (event.key === " ") resetView(event);
+    };
+    resetControl.addEventListener("click", resetView);
+    resetControl.addEventListener("keydown", resetOnSpace);
 
     const sizeObserver = new ResizeObserver(() => {
       map.invalidateSize({ debounceMoveend: true });
@@ -144,9 +171,19 @@ function StationMap({ onSelect, stations, summaries, selectedStation, highlighte
     map.on("zoomend", updateLabelVisibility);
     updateLabelVisibility();
 
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    const streetMap = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: "&copy; OpenStreetMap contributors",
       noWrap: true,
+    });
+    const satelliteMap = L.tileLayer("https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_NextGeneration/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg", {
+      attribution: 'Satellite imagery: <a href="https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/">NASA Blue Marble</a> via GIBS',
+      maxNativeZoom: 8,
+      noWrap: true,
+    });
+    (satelliteSelected.current ? satelliteMap : streetMap).addTo(map);
+    L.control.layers({ Map: streetMap, Satellite: satelliteMap }, undefined, {
+      collapsed: false,
+      position: "topright",
     }).addTo(map);
 
     const markers = new Map<string, L.Marker>();
@@ -169,9 +206,12 @@ function StationMap({ onSelect, stations, summaries, selectedStation, highlighte
     markersRef.current = markers;
 
     return () => {
+      previousView.current = { center: map.getCenter(), zoom: map.getZoom() };
+      satelliteSelected.current = map.hasLayer(satelliteMap);
+      resetControl.removeEventListener("click", resetView);
+      resetControl.removeEventListener("keydown", resetOnSpace);
       sizeObserver.disconnect();
       mapRef.current = null;
-      previousSelection.current = null;
       markers.clear();
       map.off("zoomend", updateLabelVisibility);
       map.remove();
@@ -189,7 +229,10 @@ function StationMap({ onSelect, stations, summaries, selectedStation, highlighte
       marker.getElement()?.setAttribute("aria-pressed", String(selected));
     }
 
-    if (previousSelection.current === selectedStation) return;
+    const previous = previousSelection.current;
+    if (previous?.name === selectedStation?.name
+      && previous?.lat === selectedStation?.lat
+      && previous?.lng === selectedStation?.lng) return;
     previousSelection.current = selectedStation;
 
     if (!selectedStation) {
@@ -267,17 +310,6 @@ function StationMap({ onSelect, stations, summaries, selectedStation, highlighte
   return (
     <div className="network-map-frame relative isolate">
       <div id="station-map-canvas" ref={containerRef} className={`network-map-canvas ${styles.mapCanvas}`} role="group" aria-label="Monitoring station map" />
-      <button
-        className="network-map-reset"
-        type="button"
-        aria-controls="station-map-canvas"
-        onClick={() => {
-          if (selectedStation) onResetSelection();
-          else if (mapRef.current) fitMapToStations(mapRef.current, stations, true);
-        }}
-      >
-        Fit all stations
-      </button>
     </div>
   );
 }
