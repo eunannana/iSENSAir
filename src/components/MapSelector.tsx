@@ -4,6 +4,9 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useEffect, useRef, useState } from "react";
 import { gatewayLabels, type MonitoringStation } from "@/lib/monitoringStations";
+import { findRealtimeSensor } from "@/lib/realtimeReadings";
+import { getOverallNWQSClass, toNumber } from "@/lib/nwqs";
+import { getRiskLevel, getRiskScore } from "@/lib/aiInsights";
 import { stationStatusLabels, type StationDirectoryWait, type StationSummary } from "@/lib/useStationNetwork";
 import LoadingScreen from "./LoadingScreen";
 import StationBrief from "./StationBrief";
@@ -33,10 +36,21 @@ function fitMapToStations(map: L.Map, stations: MonitoringStation[], animate = f
   }
 }
 
-const gatewayColors = { online: "#16a34a", offline: "#475569", unknown: "#94a3b8" };
-function getMarkerColor(riskLevel?: string, isActive = true): string {
-  if (!isActive) return "#9ca3af";
+function getRealtimeAssessment(readings: NonNullable<StationSummary["realtime"]>["readings"]) {
+  const keys = ["pH_Sensor", "DO_Sensor", "BOD_Sensor", "COD_Sensor", "NH_Sensor"] as const;
+  const row = Object.fromEntries(keys.flatMap((key) => {
+    const tag = findRealtimeSensor(readings, key);
+    if (key === "NH_Sensor" && tag?.name.trim().toUpperCase() !== "NH4-N_SENSOR") return [];
+    const value = toNumber(tag?.value);
+    if (value === null || value < 0 || (key === "pH_Sensor" && value > 14)) return [];
+    return [[key, value] as const];
+  }));
+  if (Object.keys(row).length < 2) return null;
+  return { className: getOverallNWQSClass(row), riskLevel: getRiskLevel(getRiskScore(row, [row])) };
+}
 
+function getMarkerColor(riskLevel?: string, loading = false): string {
+  if (loading) return "#3b82f6";
   switch (riskLevel) {
     case "Low":
       return "#10b981";
@@ -47,37 +61,29 @@ function getMarkerColor(riskLevel?: string, isActive = true): string {
     case "Critical":
       return "#ef4444";
     default:
-      return "#3b82f6";
+      return "#9ca3af";
   }
 }
 
-function createPinIcon(station: MonitoringStation, color: string, isActive = true, isLoading = false) {
-  const shadowOpacity = isActive ? 0.4 : 0.18;
-  const pinOpacity = isActive ? 1 : 0.55;
-  const badge = isActive
-    ? ""
-    : `
-      <circle cx="24" cy="10" r="5.5" fill="#ef4444" stroke="white" stroke-width="1.5" />
-      <path d="M24 7.8V11.8" stroke="white" stroke-width="1.4" stroke-linecap="round" />
-      <circle cx="24" cy="13.2" r="0.9" fill="white" />
-    `;
-  const loadingPulse = isLoading
-    ? `
-      <circle cx="24" cy="10" r="3.5" fill="#3b82f6" opacity="0.95" />
-      <circle cx="24" cy="10" r="4.5" stroke="#3b82f6" stroke-width="1.2" fill="none" opacity="0.7">
-        <animate attributeName="r" values="4.5;8.5;4.5" dur="1.2s" repeatCount="indefinite" />
-        <animate attributeName="opacity" values="0.7;0.05;0.7" dur="1.2s" repeatCount="indefinite" />
-      </circle>
-    `
-    : "";
+const gatewayColors = { online: "#16a34a", offline: "#475569", unknown: "#94a3b8" };
+const pinOutline = "M15 41C15 41 28 27.5 28 16C28 7.71573 22.2843 2 15 2C7.71573 2 2 7.71573 2 16C2 27.5 15 41 15 41Z";
+const riskLegend = [
+  { label: "Low Risk", color: getMarkerColor("Low") },
+  { label: "Moderate Risk", color: getMarkerColor("Moderate") },
+  { label: "High Risk", color: getMarkerColor("High") },
+  { label: "Critical Risk", color: getMarkerColor("Critical") },
+  { label: "Risk not assessed", color: getMarkerColor() },
+  { label: "Checking readings", color: getMarkerColor(undefined, true) },
+];
+
+function createPinIcon(station: MonitoringStation, color: string) {
 
   const svg = `
-    <svg width="30" height="42" viewBox="0 0 30 42" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 2px 2px rgb(0 0 0 / ${shadowOpacity}))">
-      <ellipse cx="15" cy="38" rx="9" ry="3.5" fill="#000000" opacity="${isActive ? 0.26 : 0.14}" />
-      <path d="M15 41C15 41 28 27.5 28 16C28 7.71573 22.2843 2 15 2C7.71573 2 2 7.71573 2 16C2 27.5 15 41 15 41Z" fill="${color}" opacity="${pinOpacity}" stroke="white" stroke-width="2"/>
-      <circle cx="15" cy="16" r="5" fill="white" opacity="${isActive ? 1 : 0.9}"/>
-      ${badge}
-      ${loadingPulse}
+    <svg width="30" height="42" viewBox="0 0 30 42" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 2px 2px rgb(0 0 0 / 0.4))">
+      <ellipse cx="15" cy="38" rx="9" ry="3.5" fill="#000000" opacity="0.26" />
+      <path d="${pinOutline}" fill="${color}" stroke="white" stroke-width="2"/>
+      <circle cx="15" cy="16" r="5" fill="white"/>
+      <circle cx="15" cy="16" r="3.5" fill="${gatewayColors[station.gatewayStatus]}"/>
     </svg>
   `;
 
@@ -189,7 +195,7 @@ function StationMap({ onSelect, stations, summaries, selectedStation, highlighte
     const markers = new Map<string, L.Marker>();
     for (const station of stations) {
       const marker = L.marker([station.lat, station.lng], {
-        icon: createPinIcon(station, getMarkerColor(), true, true),
+        icon: createPinIcon(station, getMarkerColor(undefined, true)),
         riseOnHover: true,
       });
       marker.bindTooltip("", {
@@ -268,8 +274,10 @@ function StationMap({ onSelect, stations, summaries, selectedStation, highlighte
       if (!marker) continue;
 
       const summary = summaries[station.name];
-      const active = !summary || summary.status === "reporting";
-      marker.setIcon(createPinIcon(station, getMarkerColor(summary?.riskLevel, active), active, !summary));
+      const loading = !summary || (summary.status === "checking" && summary.realtime === undefined);
+      const readings = summary?.realtime?.readings;
+      const risk = readings ? getRealtimeAssessment(readings) : null;
+      marker.setIcon(createPinIcon(station, getMarkerColor(risk?.riskLevel, loading)));
 
       const tooltip = document.createElement("div");
       const title = document.createElement("strong");
@@ -281,22 +289,16 @@ function StationMap({ onSelect, stations, summaries, selectedStation, highlighte
       tag.textContent = station.tag;
       tooltip.append(tag);
 
-      const status = document.createElement("div");
-      status.className = styles.tooltipStatus;
-      status.textContent = summary ? stationStatusLabels[summary.status] : "Checking latest data";
-      tooltip.append(status);
+      const gateway = document.createElement("div");
+      gateway.className = styles.tooltipTag;
+      gateway.textContent = gatewayLabels[station.gatewayStatus];
+      tooltip.append(gateway);
 
-      if (summary?.status === "reporting" && summary.riskLevel) {
-        const assessment = document.createElement("div");
-        assessment.textContent = `Class ${summary.overallClass} · ${summary.riskLevel} risk`;
-        tooltip.append(assessment);
-      }
-      if (summary?.timestamp) {
-        const sample = document.createElement("div");
-        sample.className = styles.tooltipTag;
-        sample.textContent = `Last sample: ${sampleTime.format(new Date(summary.timestamp))} MYT`;
-        tooltip.append(sample);
-      }
+      const assessment = document.createElement("div");
+      assessment.textContent = risk
+        ? `Latest available readings · Class ${risk.className} · ${risk.riskLevel} risk`
+        : loading ? "Checking readings…" : "Water quality risk not assessed";
+      tooltip.append(assessment);
       marker.setTooltipContent(tooltip);
     }
   }, [stations, summaries]);
@@ -401,30 +403,16 @@ export default function MapSelector({ stations, onSelect, onOpenDetails, summari
             </div>
           )}
           <div className="network-legend">
-            <span className="inline-flex items-center gap-2">
-              <span className="inline-block h-3 w-3 rounded-full bg-emerald-500" />
-              Low Risk
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <span className="inline-block h-3 w-3 rounded-full bg-amber-500" />
-              Moderate Risk
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <span className="inline-block h-3 w-3 rounded-full bg-orange-500" />
-              High Risk
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <span className="inline-block h-3 w-3 rounded-full bg-red-500" />
-              Critical Risk
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <span className="inline-block h-3 w-3 rounded-full bg-gray-400" />
-              No data today / Unavailable
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <span className="inline-block h-3 w-3 rounded-full bg-blue-500" />
-              Loading latest data
-            </span>
+            {riskLegend.map(({ label, color }) => (
+              <span key={label} className="inline-flex items-center gap-2">
+                <svg width="13" height="18" viewBox="0 0 30 42" aria-hidden="true">
+                  <path d={pinOutline} fill={color} stroke="white" strokeWidth="2" />
+                  <circle cx="15" cy="16" r="5" fill="white" />
+                </svg>
+                {label}
+              </span>
+            ))}
+            <span>Center dot indicates gateway status</span>
           </div>
         </section>
 
